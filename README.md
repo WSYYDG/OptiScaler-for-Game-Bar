@@ -1,6 +1,6 @@
 # OptiScaler for Game Bar
 
-个人自用／朋友用的小工具：在 Xbox Game Bar 里一键安装、更新、切换和卸载当前游戏的 OptiScaler。
+个人自用的小工具：在 Xbox Game Bar 里一键安装、更新、切换和卸载当前游戏的 OptiScaler。
 
 ## 下载与安装
 
