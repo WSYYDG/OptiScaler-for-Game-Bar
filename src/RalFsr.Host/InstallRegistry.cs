@@ -6,6 +6,12 @@ namespace RalFsrHelper.Host;
 /// <summary>Remembers which game folders the widget installed into, so they can be removed later without the game running.</summary>
 public static class InstallRegistry
 {
+    /// <summary>
+    /// HostService commands and the watcher's background work take this gate. They both read-modify-write the same
+    /// manifests and install docs, so one shared gate is simpler and safer than a lock per call site.
+    /// </summary>
+    public static readonly object FileGate = new();
+
     private static string FilePath => Path.Combine(AppPaths.Root, "installs.json");
 
     public static List<string> Load()
@@ -27,21 +33,27 @@ public static class InstallRegistry
 
     public static void Add(string exeDir)
     {
-        var list = Load();
-        if (!list.Contains(exeDir, StringComparer.OrdinalIgnoreCase)) list.Add(exeDir);
-        Save(list);
+        lock (FileGate)
+        {
+            var list = Load();
+            if (!list.Contains(exeDir, StringComparer.OrdinalIgnoreCase)) list.Add(exeDir);
+            Save(list);
+        }
     }
 
     public static void Remove(string exeDir)
     {
-        var list = Load();
-        list.RemoveAll(d => d.Equals(exeDir, StringComparison.OrdinalIgnoreCase));
-        Save(list);
+        lock (FileGate)
+        {
+            var list = Load();
+            list.RemoveAll(d => d.Equals(exeDir, StringComparison.OrdinalIgnoreCase));
+            Save(list);
+        }
     }
 
     private static void Save(List<string> list)
     {
         AppPaths.Ensure();
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(list));
+        AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(list));
     }
 }

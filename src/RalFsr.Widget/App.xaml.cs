@@ -89,6 +89,12 @@ namespace RalFsr.Widget
             base.OnBackgroundActivated(args);
             var details = args.TaskInstance.TriggerDetails as AppServiceTriggerDetails;
             if (details == null) return;
+            // The app service is declared in the manifest, so other packaged apps can try to open it too.
+            // Only the in-package helper is allowed to become this page's Connection.
+            if (!string.Equals(details.CallerPackageFamilyName,
+                    Windows.ApplicationModel.Package.Current.Id.FamilyName,
+                    StringComparison.OrdinalIgnoreCase))
+                return;
 
             _serviceDeferral = args.TaskInstance.GetDeferral();
             args.TaskInstance.Canceled += OnServiceCanceled;

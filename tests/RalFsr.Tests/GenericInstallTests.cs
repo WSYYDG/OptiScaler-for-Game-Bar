@@ -106,4 +106,21 @@ public class GenericInstallTests
             Directory.Delete(game, true);
         }
     }
+
+    [Fact]
+    public void A_manifest_with_a_path_escaping_the_game_folder_is_rejected()
+    {
+        var game = NewTempDir("unsafe-manifest");
+        try
+        {
+            var manifest = new InstallManifest { GameName = "Old", ProxyName = "dxgi.dll" };
+            manifest.CreatedFiles.Add(@"..\outside.txt");
+            manifest.Save(game);
+            Assert.Null(InstallManifest.TryLoad(game));
+        }
+        finally
+        {
+            Directory.Delete(game, true);
+        }
+    }
 }

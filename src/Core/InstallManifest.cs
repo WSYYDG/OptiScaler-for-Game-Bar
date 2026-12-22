@@ -92,7 +92,10 @@ public sealed class InstallManifest
         if (!File.Exists(path)) return null;
         try
         {
-            return JsonSerializer.Deserialize<InstallManifest>(File.ReadAllText(path));
+            var loaded = JsonSerializer.Deserialize<InstallManifest>(File.ReadAllText(path));
+            if (loaded is null) return null;
+            loaded.ValidatePaths(exeDir);
+            return loaded;
         }
         catch (Exception ex)
         {
@@ -101,9 +104,44 @@ public sealed class InstallManifest
         }
     }
 
+    /// <summary>
+    /// Rejects a manifest whose stored paths could step outside the game folder. All manifest paths are relative to
+    /// exeDir; Engine.ini is the sole absolute path and must be exactly the one this game's layout computes.
+    /// </summary>
+    private void ValidatePaths(string exeDir)
+    {
+        if (ProxyName.Length > 0 && !InstallConfig.ProxyNames.Contains(ProxyName, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Unsupported loader name: {ProxyName}");
+        foreach (var rel in CreatedFiles.Concat(CreatedDirs).Concat(BackedUpFiles))
+            ResolveUnder(exeDir, rel);
+        if (OptiPatcherFile.Length > 0) ResolveUnder(exeDir, OptiPatcherFile);
+        if (TriedLoaders.Any(n => !InstallConfig.ProxyNames.Contains(n, StringComparer.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Unsupported tried-loader name.");
+        if (FrameGen.EngineIniPath.Length > 0)
+        {
+            var expected = RalFsrHelper.Core.FrameGen.EngineIniPath(exeDir);
+            if (string.IsNullOrEmpty(expected) ||
+                !string.Equals(Path.GetFullPath(FrameGen.EngineIniPath), Path.GetFullPath(expected),
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Engine.ini path is outside this game's expected config folder.");
+        }
+    }
+
+    /// <summary>Resolve a manifest-relative path and refuse anything that lands outside <paramref name="root"/>.</summary>
+    public static string ResolveUnder(string root, string rel)
+    {
+        if (string.IsNullOrWhiteSpace(rel) || Path.IsPathRooted(rel))
+            throw new InvalidDataException($"Unsafe manifest path: {rel}");
+        var rootWithSlash = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, rel));
+        if (!full.StartsWith(rootWithSlash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Manifest path escapes the game folder: {rel}");
+        return full;
+    }
+
     public void Save(string exeDir)
     {
         Directory.CreateDirectory(MetaDir(exeDir));
-        File.WriteAllText(PathFor(exeDir), JsonSerializer.Serialize(this, Json));
+        AtomicFile.WriteAllText(PathFor(exeDir), JsonSerializer.Serialize(this, Json));
     }
 }

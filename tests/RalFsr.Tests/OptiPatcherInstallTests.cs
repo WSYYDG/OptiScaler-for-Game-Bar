@@ -95,6 +95,24 @@ public class OptiPatcherInstallTests : TempFolderTest
     }
 
     [Fact]
+    public void A_plugins_folder_recorded_in_CreatedDirs_does_not_delete_the_players_plugin()
+    {
+        SetUpGame();
+        var m = InstallManifest.TryLoad(_game)!;
+        m.CreatedDirs.Add(Path.Combine("OptiScaler", "plugins"));
+        Directory.CreateDirectory(Path.Combine(_game, "OptiScaler", "plugins"));
+        m.Save(_game);
+        Installer.AddOptiPatcher(_game, _v42);
+        var mine = Path.Combine(_game, "OptiScaler", "plugins", "MyMod.asi");
+        File.WriteAllText(mine, "mine");
+
+        Installer.Uninstall(_game);
+
+        Assert.True(File.Exists(mine));
+        Assert.False(File.Exists(Placed));
+    }
+
+    [Fact]
     public void A_plugins_folder_the_player_already_had_stays_even_when_empty()
     {
         SetUpGame(v10Layout: false);

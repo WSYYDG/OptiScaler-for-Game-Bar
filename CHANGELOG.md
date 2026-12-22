@@ -2,6 +2,19 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.85 — 审查修复
+
+- 安全：自更新校验 `install.ps1` 哈希、证书指纹和 MSIX 签名者；版本 tag 严格白名单，尝试目录改为 GUID
+- 安全：manifest 的所有相对路径统一 containment 校验，拒绝 `..`/绝对路径；非法清单不会触发卸载
+- 安全：AppService 只接受本包调用方；游戏内通知开关为关时不再弹窗
+- 正确性：卸载保留玩家自己的 `plugins` 文件；备份缺失时停止卸载而不是继续删记录
+- 正确性：pending 重装/接管重新 Analyze 游戏，自动超分与 OptiPatcher 判断不再拿空 Upscalers
+- 正确性：`Reinstall` 不先卸载；反作弊游戏会提前拒绝，带备份的手动接管可正常切换模式
+- 正确性：`UpdateOpti` 有事务快照和失败回滚；`UndoEngineIni` 恢复玩家原值，失败不清跟踪
+- 并发：Host 命令、watcher、后台自动更新共用 `FileGate`；manifest/settings/registry 原子写入
+- 性能：没有 FSR4 文件时不再永久 2 秒轮询；Widget state 刷新加单飞和序号，旧响应不会覆盖新状态
+- 其他：`_widgetUpdating` 正常早退复位；弹窗后若游戏切换会重新确认
+
 ## 1.1.84 — 超分「自动」变真自动
 
 - 超分预设选「自动」时，会按游戏实际检测到的超分 DLL 和兼容名单输入自动选择：**DLSS → FSR → XeSS**

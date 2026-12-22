@@ -142,7 +142,7 @@ OptiPatcher 是 OptiScaler 的 ASI 插件，用来在部分游戏里让 AMD 显�
 dotnet test tests\RalFsr.Tests\RalFsr.Tests.csproj -c Release
 
 # 打包（生成 dist\FSR4Lite_x64.zip）
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.84
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.85
 ```
 
 目录：

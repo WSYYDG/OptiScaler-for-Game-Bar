@@ -78,44 +78,47 @@ public sealed class HostService
     {
         try
         {
-            object result = cmd switch
+            lock (InstallRegistry.FileGate)
             {
-                "state" => State(Arg(args, "targetName"), Arg(args, "targetIsGame") == "true"),
-                "prepare" => Prepare(),
-                "selectOpti" => SelectOpti(Arg(args, "build") ?? ""),
-                "updateFsr4" => Fsr4AutoDownload ? StartFsr4Download(force: true) : Fail("FSR 4 自动下载还没启用。请手动导入文件。"),
-                "install" => Install(Arg(args, "exeDir") ?? "", Arg(args, "loader") ?? "", Arg(args, "mode") ?? "lite",
-                    Arg(args, "allowAntiCheat") == "true"),
-                "reinstall" => Reinstall(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? ""),
-                "updateGame" => UpdateGame(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? ""),
-                "adoptManual" => AdoptManual(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? "standard",
-                    Arg(args, "allowAntiCheat") == "true", Arg(args, "backupOld") != "false"),
-                "remove" => Remove(Arg(args, "exeDir") ?? ""),
-                "removeOnExit" => RemoveOnExit(Arg(args, "exeDir") ?? "", Arg(args, "on") == "true"),
-                "removeAll" => RemoveAll(),
-                "import" => Import(Arg(args, "paths") ?? "", Arg(args, "allowUnverified") == "true"),
-                "overlay" => Overlay(Arg(args, "on") == "true"),
-                "overlaySize" => OverlaySize(Arg(args, "value") ?? InstallConfig.DefaultOverlaySize),
-                "overlayPosition" => OverlayPosition(Arg(args, "value") ?? "topleft"),
-                "watermark" => Watermark(Arg(args, "on") == "true"),
-                "hideDeviceNote" => HideDeviceNote(),
-                "notify" => Notify(Arg(args, "on") == "true"),
-                "renderScale" => RenderScale(Arg(args, "exeDir") ?? "", Arg(args, "value") ?? "game"),
-                "frameGen" => FrameGenCommand(Arg(args, "exeDir") ?? "", Arg(args, "what") ?? "", Arg(args, "value") ?? ""),
-                "switchLoader" => SwitchLoader(Arg(args, "exeDir") ?? ""),
-                "setLoader" => SetLoader(Arg(args, "exeDir") ?? "", Arg(args, "loader") ?? ""),
-                "addManualGame" => AddManualGame(Arg(args, "path") ?? ""),
-                "importOpti" => ImportOpti(Arg(args, "path") ?? ""),
-                "updateAll" => UpdateAll(),
-                "updateWidget" => UpdateWidget(),
-                "supportReport" => CreateSupportReport(Arg(args, "exeDir"), Arg(args, "gameName"), Arg(args, "cardText")),
-                "widgetOpened" => WidgetOpened(),
-                "checkWidgetUpdate" => CheckWidgetUpdate(),
-                "autoUpdate" => SetAutoUpdate(Arg(args, "on") == "true"),
-                "preset" => SetPreset(Arg(args, "what") ?? "", Arg(args, "value") ?? ""),
-                _ => Fail($"未知命令：{cmd}"),
-            };
-            return Task.FromResult(JsonSerializer.Serialize(result, Json));
+                object result = cmd switch
+                {
+                    "state" => State(Arg(args, "targetName"), Arg(args, "targetIsGame") == "true"),
+                    "prepare" => Prepare(),
+                    "selectOpti" => SelectOpti(Arg(args, "build") ?? ""),
+                    "updateFsr4" => Fsr4AutoDownload ? StartFsr4Download(force: true) : Fail("FSR 4 自动下载还没启用。请手动导入文件。"),
+                    "install" => Install(Arg(args, "exeDir") ?? "", Arg(args, "loader") ?? "", Arg(args, "mode") ?? "lite",
+                        Arg(args, "allowAntiCheat") == "true"),
+                    "reinstall" => Reinstall(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? ""),
+                    "updateGame" => UpdateGame(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? ""),
+                    "adoptManual" => AdoptManual(Arg(args, "exeDir") ?? "", Arg(args, "mode") ?? "standard",
+                        Arg(args, "allowAntiCheat") == "true", Arg(args, "backupOld") != "false"),
+                    "remove" => Remove(Arg(args, "exeDir") ?? ""),
+                    "removeOnExit" => RemoveOnExit(Arg(args, "exeDir") ?? "", Arg(args, "on") == "true"),
+                    "removeAll" => RemoveAll(),
+                    "import" => Import(Arg(args, "paths") ?? "", Arg(args, "allowUnverified") == "true"),
+                    "overlay" => Overlay(Arg(args, "on") == "true"),
+                    "overlaySize" => OverlaySize(Arg(args, "value") ?? InstallConfig.DefaultOverlaySize),
+                    "overlayPosition" => OverlayPosition(Arg(args, "value") ?? "topleft"),
+                    "watermark" => Watermark(Arg(args, "on") == "true"),
+                    "hideDeviceNote" => HideDeviceNote(),
+                    "notify" => Notify(Arg(args, "on") == "true"),
+                    "renderScale" => RenderScale(Arg(args, "exeDir") ?? "", Arg(args, "value") ?? "game"),
+                    "frameGen" => FrameGenCommand(Arg(args, "exeDir") ?? "", Arg(args, "what") ?? "", Arg(args, "value") ?? ""),
+                    "switchLoader" => SwitchLoader(Arg(args, "exeDir") ?? ""),
+                    "setLoader" => SetLoader(Arg(args, "exeDir") ?? "", Arg(args, "loader") ?? ""),
+                    "addManualGame" => AddManualGame(Arg(args, "path") ?? ""),
+                    "importOpti" => ImportOpti(Arg(args, "path") ?? ""),
+                    "updateAll" => UpdateAll(),
+                    "updateWidget" => UpdateWidget(),
+                    "supportReport" => CreateSupportReport(Arg(args, "exeDir"), Arg(args, "gameName"), Arg(args, "cardText")),
+                    "widgetOpened" => WidgetOpened(),
+                    "checkWidgetUpdate" => CheckWidgetUpdate(),
+                    "autoUpdate" => SetAutoUpdate(Arg(args, "on") == "true"),
+                    "preset" => SetPreset(Arg(args, "what") ?? "", Arg(args, "value") ?? ""),
+                    _ => Fail($"未知命令：{cmd}"),
+                };
+                return Task.FromResult(JsonSerializer.Serialize(result, Json));
+            }
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -1200,6 +1203,12 @@ public sealed class HostService
         var fsr4 = Fsr4Library.Load();
         if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
 
+        GameScan? scan;
+        lock (_seen) _seen.TryGetValue(exeDir, out scan);
+        if (scan?.AntiCheat is not null)
+            return Fail($"检测到 {scan.AntiCheat}（反作弊）。切换模式要先卸载再重装；请先在游戏卡片点「卸载」，" +
+                        "再点「安装」并在风险提示里确认。");
+
         if (ForegroundGame.AnyRunningFrom(exeDir))
         {
             manifest.PendingReinstallMode = standard ? "standard" : "lite";
@@ -1216,8 +1225,6 @@ public sealed class HostService
             };
         }
 
-        GameScan? scan;
-        lock (_seen) _seen.TryGetValue(exeDir, out scan);
         if (scan is null) return Fail("请在游戏运行时重新打开小组件，再重装。");
 
         try
@@ -1235,6 +1242,28 @@ public sealed class HostService
         var refreshed = GameAnalyzer.Analyze(scan.Game);
         lock (_seen) _seen[exeDir] = refreshed;
         lock (_scanCache) _scanCache[exeDir] = (refreshed, DateTime.Now);
+        if (refreshed.State == GameState.ManualOptiScaler)
+        {
+            // The default takeover backup was just restored. Continue switching mode by taking over that restored
+            // manual copy; backupOld:false stops it from being stacked as a second backup.
+            try
+            {
+                Installer.InstallAdoptingManual(refreshed, _opti, fsr4, _settings, standard,
+                    OverlayLookFor(exeDir), backupOld: false);
+                InstallRegistry.Add(exeDir);
+                Forget(exeDir);
+                return new
+                {
+                    ok = true,
+                    message = $"已按「{(standard ? "标准模式" : "FSR 4.1.2 Lite")}」重新接管并重装 {refreshed.Game.Name}。",
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Reinstall: could not adopt the restored manual install", ex);
+                return Fail("旧安装已还原成手动版，但重新接管失败：" + ex.Message);
+            }
+        }
         if (refreshed.State is not (GameState.Ready or GameState.NoUpscalerFound))
             return Fail("旧安装已移除，但现在没法重装：" + StateText(refreshed));
 
@@ -1593,8 +1622,8 @@ public sealed class HostService
                 _widgetUpdateMessage = $"更新安装失败：{ex.Message}";
                 _widgetUpdateFailed = true;
                 _widgetUpdatePercent = null;
-                _widgetUpdating = false;
             }
+            finally { _widgetUpdating = false; }
         });
         return new { ok = true, message = _widgetUpdateMessage };
     }
@@ -1700,31 +1729,34 @@ public sealed class HostService
         var opti = _opti;
         _autoUpdateTask = Task.Run(() =>
         {
-            var updated = 0;
-            foreach (var dir in InstallRegistry.Load())
+            lock (InstallRegistry.FileGate)
             {
-                try
+                var updated = 0;
+                foreach (var dir in InstallRegistry.Load())
                 {
-                    if (ForegroundGame.AnyRunningFrom(dir)) continue;
-                    RefreshREFramework(dir); // REFramework nightlies move independently of OptiScaler's
-                    RefreshOptiPatcher(dir); // so do OptiPatcher's releases; also puts it back if it's gone
-                    if (!IsOutdated(InstallManifest.TryLoad(dir))) continue;
-                    if (Installer.UpdateOpti(dir, opti)) updated++;
-                    Forget(dir);
+                    try
+                    {
+                        if (ForegroundGame.AnyRunningFrom(dir)) continue;
+                        RefreshREFramework(dir); // REFramework nightlies move independently of OptiScaler's
+                        RefreshOptiPatcher(dir); // so do OptiPatcher's releases; also puts it back if it's gone
+                        if (!IsOutdated(InstallManifest.TryLoad(dir))) continue;
+                        if (Installer.UpdateOpti(dir, opti)) updated++;
+                        Forget(dir);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"Automatic update failed for {dir}", ex);
+                    }
                 }
-                catch (Exception ex)
+                if (updated == 0) return;
+                Log.Info($"Automatically updated {updated} game(s) to {opti.Build}");
+                if (!_settings.LastUpdateNoticeBuild.Equals(opti.Build, StringComparison.OrdinalIgnoreCase))
                 {
-                    Log.Error($"Automatic update failed for {dir}", ex);
+                    _settings.LastUpdateNoticeBuild = opti.Build;
+                    _settings.Save();
+                    Toasts.Show("游戏已自动更新",
+                        $"{(updated == 1 ? "1 个游戏" : $"{updated} 个游戏")} 现在使用 {opti.DisplayName}，设置保持不变。");
                 }
-            }
-            if (updated == 0) return;
-            Log.Info($"Automatically updated {updated} game(s) to {opti.Build}");
-            if (!_settings.LastUpdateNoticeBuild.Equals(opti.Build, StringComparison.OrdinalIgnoreCase))
-            {
-                _settings.LastUpdateNoticeBuild = opti.Build;
-                _settings.Save();
-                Toasts.Show("游戏已自动更新",
-                    $"{(updated == 1 ? "1 个游戏" : $"{updated} 个游戏")} 现在使用 {opti.DisplayName}，设置保持不变。");
             }
         });
     }

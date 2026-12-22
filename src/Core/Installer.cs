@@ -220,12 +220,21 @@ public static class Installer
     {
         manifest ??= InstallManifest.TryLoad(exeDir) ?? throw new InvalidOperationException("找不到安装记录。");
 
+        // A missing original means restoring the folder is impossible. Stop before changing anything (and before the
+        // .ralfsr folder would be removed) rather than reporting a clean uninstall that lost the player's files.
+        var backupRoot = InstallManifest.BackupDir(exeDir);
+        var missingBackups = manifest.BackedUpFiles
+            .Where(rel => !File.Exists(InstallManifest.ResolveUnder(backupRoot, rel))).ToList();
+        if (missingBackups.Count > 0)
+            throw new IOException("原始文件备份缺失，停止卸载，备份记录已保留：" + string.Join(", ", missingBackups));
+
         // Frame generation's Unreal Engine.ini line lives outside the game folder, so it's taken out separately.
-        FrameGen.UndoEngineIni(manifest.FrameGen);
+        if (!FrameGen.UndoEngineIni(manifest.FrameGen))
+            throw new IOException("Engine.ini 仍被占用，卸载未完成，备份已保留。");
 
         foreach (var rel in manifest.CreatedFiles)
         {
-            DeleteFile(Path.Combine(exeDir, rel));
+            DeleteFile(InstallManifest.ResolveUnder(exeDir, rel));
         }
 
         // Files OptiScaler writes while running.
@@ -260,16 +269,17 @@ public static class Installer
 
         foreach (var rel in manifest.CreatedDirs.OrderByDescending(d => d.Length))
         {
-            var dir = Path.Combine(exeDir, rel);
-            if (Directory.Exists(dir)) DeleteCreatedDir(dir);
+            var dir = InstallManifest.ResolveUnder(exeDir, rel);
+            if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                Directory.Delete(dir);
+            else if (Directory.Exists(dir))
+                Log.Info($"Kept {dir}: it still has files");
         }
 
-        var backupRoot = InstallManifest.BackupDir(exeDir);
         foreach (var rel in manifest.BackedUpFiles)
         {
-            var backup = Path.Combine(backupRoot, rel);
-            if (!File.Exists(backup)) continue;
-            var target = Path.Combine(exeDir, rel);
+            var backup = InstallManifest.ResolveUnder(backupRoot, rel);
+            var target = InstallManifest.ResolveUnder(exeDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(backup, target, overwrite: true);
         }
@@ -493,65 +503,105 @@ public static class Installer
         var manifest = InstallManifest.TryLoad(exeDir) ?? throw new InvalidOperationException("这里没装 OptiScaler。");
         if (manifest.OptiBuild.Equals(opti.Build, StringComparison.OrdinalIgnoreCase)) return false;
 
-        foreach (var source in Directory.GetFiles(opti.Dir, "*", SearchOption.AllDirectories))
+        var undoDir = Path.Combine(Path.GetTempPath(), "ralfsr-update-undo-" + Guid.NewGuid().ToString("N"));
+        var undo = new List<(string Target, string? Copy)>();
+        void Snapshot(string target)
         {
-            var rel = Path.GetRelativePath(opti.Dir, source);
-            var name = Path.GetFileName(rel);
-            if (InstallConfig.SkipPackageFiles.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-            if (name.StartsWith("!!", StringComparison.Ordinal)) continue;
-            if (rel.Equals("OptiScaler.ini", StringComparison.OrdinalIgnoreCase)) continue; // keep the game's settings
-
-            if (rel.Equals("OptiScaler.dll", StringComparison.OrdinalIgnoreCase)) rel = manifest.ProxyName;
-            PlaceFile(source, exeDir, rel, manifest);
+            if (undo.Any(u => u.Target.Equals(target, StringComparison.OrdinalIgnoreCase))) return;
+            if (File.Exists(target))
+            {
+                Directory.CreateDirectory(undoDir);
+                var copy = Path.Combine(undoDir, undo.Count.ToString());
+                File.Copy(target, copy, overwrite: true);
+                undo.Add((target, copy));
+            }
+            else undo.Add((target, null));
         }
-
-        // OptiScaler.ini is not copied above. Merge it key by key so new defaults and new keys arrive without
-        // throwing away what the player changed. If no baseline is known (older install whose old package is gone),
-        // leave the current ini alone, exactly as earlier versions did.
-        var currentIni = Path.Combine(exeDir, "OptiScaler.ini");
-        var nextIni = Path.Combine(opti.Dir, "OptiScaler.ini");
-        if (File.Exists(currentIni) && File.Exists(nextIni))
+        try
         {
-            var baselinePath = InstallManifest.IniBaselinePath(exeDir);
-            if (!File.Exists(baselinePath))
+            Snapshot(InstallManifest.PathFor(exeDir));
+            foreach (var source in Directory.GetFiles(opti.Dir, "*", SearchOption.AllDirectories))
             {
-                var old = OptiVersionCatalog.Find(manifest.OptiBuild);
-                var oldIni = old is null ? null : Path.Combine(old.Dir, "OptiScaler.ini");
-                if (oldIni is not null && File.Exists(oldIni))
-                    File.Copy(oldIni, baselinePath, overwrite: true);
+                var rel = Path.GetRelativePath(opti.Dir, source);
+                var name = Path.GetFileName(rel);
+                if (InstallConfig.SkipPackageFiles.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                if (name.StartsWith("!!", StringComparison.Ordinal)) continue;
+                if (rel.Equals("OptiScaler.ini", StringComparison.OrdinalIgnoreCase)) continue; // keep the game's settings
+
+                if (rel.Equals("OptiScaler.dll", StringComparison.OrdinalIgnoreCase)) rel = manifest.ProxyName;
+                Snapshot(InstallManifest.ResolveUnder(exeDir, rel));
+                PlaceFile(source, exeDir, rel, manifest);
             }
 
-            if (File.Exists(baselinePath))
+            // OptiScaler.ini is not copied above. Merge it key by key so new defaults and new keys arrive without
+            // throwing away what the player changed. If no baseline is known (older install whose old package is gone),
+            // leave the current ini alone, exactly as earlier versions did.
+            var currentIni = Path.Combine(exeDir, "OptiScaler.ini");
+            var nextIni = Path.Combine(opti.Dir, "OptiScaler.ini");
+            if (File.Exists(currentIni) && File.Exists(nextIni))
             {
-                var merged = IniThreeWayMerge.Merge(
-                    File.ReadAllText(baselinePath), File.ReadAllText(currentIni), File.ReadAllText(nextIni));
-                File.Copy(currentIni, Path.Combine(InstallManifest.MetaDir(exeDir), "OptiScaler.ini.before-update"), true);
-                File.WriteAllText(currentIni, merged.Text);
-                Log.Info($"Merged OptiScaler.ini in {exeDir}: kept {merged.KeptUser} custom value(s), " +
-                         $"took {merged.AdoptedNew} new default(s), added {merged.AddedNew} new key(s), " +
-                         $"dropped {merged.RemovedOld} removed key(s)");
+                var baselinePath = InstallManifest.IniBaselinePath(exeDir);
+                Snapshot(baselinePath);
+                if (!File.Exists(baselinePath))
+                {
+                    var old = OptiVersionCatalog.Find(manifest.OptiBuild);
+                    var oldIni = old is null ? null : Path.Combine(old.Dir, "OptiScaler.ini");
+                    if (oldIni is not null && File.Exists(oldIni))
+                        File.Copy(oldIni, baselinePath, overwrite: true);
+                }
+
+                if (File.Exists(baselinePath))
+                {
+                    var merged = IniThreeWayMerge.Merge(
+                        File.ReadAllText(baselinePath), File.ReadAllText(currentIni), File.ReadAllText(nextIni));
+                    File.Copy(currentIni, Path.Combine(InstallManifest.MetaDir(exeDir), "OptiScaler.ini.before-update"), true);
+                    Snapshot(currentIni);
+                    File.WriteAllText(currentIni, merged.Text);
+                    Log.Info($"Merged OptiScaler.ini in {exeDir}: kept {merged.KeptUser} custom value(s), " +
+                             $"took {merged.AdoptedNew} new default(s), added {merged.AddedNew} new key(s), " +
+                             $"dropped {merged.RemovedOld} removed key(s)");
+                }
+                else
+                {
+                    Log.Warn($"OptiScaler.ini in {exeDir} was left as it was: no baseline for {manifest.OptiBuild}");
+                }
+                SaveIniBaseline(exeDir, opti);
             }
-            else
+
+            var previous = manifest.OptiBuild;
+            manifest.OptiBuild = opti.Build;
+            manifest.Save(exeDir);
+            Log.Info($"Updated OptiScaler in {exeDir}: {previous} -> {opti.Build}");
+            if (manifest.OptiPatcherWanted)
             {
-                Log.Warn($"OptiScaler.ini in {exeDir} was left as it was: no baseline for {manifest.OptiBuild}");
+                var op = OptiPatcherSource.FindLocal(opti.Dir);
+                if (op is not null)
+                {
+                    try { AddOptiPatcher(exeDir, op); }
+                    catch (Exception ex) { Log.Warn($"Couldn't add OptiPatcher in {exeDir}: {ex.Message}"); }
+                }
             }
-            SaveIniBaseline(exeDir, opti);
+            return true;
         }
-
-        var previous = manifest.OptiBuild;
-        manifest.OptiBuild = opti.Build;
-        manifest.Save(exeDir);
-        Log.Info($"Updated OptiScaler in {exeDir}: {previous} -> {opti.Build}");
-        if (manifest.OptiPatcherWanted)
+        catch
         {
-            var op = OptiPatcherSource.FindLocal(opti.Dir);
-            if (op is not null)
+            // Put every target back in reverse order (including files that did not exist before, which get deleted).
+            for (var i = undo.Count - 1; i >= 0; i--)
             {
-                try { AddOptiPatcher(exeDir, op); }
-                catch (Exception ex) { Log.Warn($"Couldn't add OptiPatcher in {exeDir}: {ex.Message}"); }
+                var (target, copy) = undo[i];
+                try
+                {
+                    if (copy is not null) File.Copy(copy, target, overwrite: true);
+                    else DeleteFile(target);
+                }
+                catch (Exception restoreEx) { Log.Error($"Update rollback couldn't restore {target}", restoreEx); }
             }
+            throw;
         }
-        return true;
+        finally
+        {
+            try { if (Directory.Exists(undoDir)) Directory.Delete(undoDir, recursive: true); } catch { }
+        }
     }
 
     private static void AutoOptiPatcher(GameScan scan, OptiPackage opti, string exeDir, InstallManifest manifest)
@@ -691,7 +741,7 @@ public static class Installer
 
     private static void PlaceFile(string source, string exeDir, string rel, InstallManifest manifest)
     {
-        var target = Path.Combine(exeDir, rel);
+        var target = InstallManifest.ResolveUnder(exeDir, rel);
         EnsureDirs(exeDir, Path.GetDirectoryName(rel), manifest);
 
         if (File.Exists(target))
@@ -735,27 +785,6 @@ public static class Installer
             manifest.CreatedDirs.Add(current);
             manifest.Save(exeDir);
         }
-    }
-
-    /// <summary>
-    /// Removes a folder OptiScaler created, with everything in it, except a plugins folder holding the player's own
-    /// files (ASI plugins or ReShade they added for OptiScaler to load): that one and the folders above it stay.
-    /// </summary>
-    private static void DeleteCreatedDir(string dir)
-    {
-        var plugins = Path.Combine(dir, "plugins");
-        if (!Directory.Exists(plugins) || !Directory.EnumerateFileSystemEntries(plugins).Any())
-        {
-            Directory.Delete(dir, recursive: true);
-            return;
-        }
-        foreach (var entry in Directory.EnumerateFileSystemEntries(dir).ToList())
-        {
-            if (Path.GetFileName(entry).Equals("plugins", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
-            else DeleteFile(entry);
-        }
-        Log.Info($"Kept {plugins}: it has files OptiScaler didn't add");
     }
 
     public const string OptiPatcherName = "OptiPatcher.asi";

@@ -24,6 +24,12 @@ public sealed class GameWatcher
 
     private const string ManualFix = "打开小组件，点「换个注入方式」后重启游戏。";
 
+    /// <summary>All watcher toasts obey the widget's "notify when active" setting.</summary>
+    private static void Toast(string title, params string[] lines)
+    {
+        if (AppSettings.Load().NotifyWhenActive) Toasts.Show(title, lines);
+    }
+
     /// <summary>
     /// The game ignored OptiScaler's loader name. When that's certain (this is the game's own exe, it has started its
     /// graphics, and no other process from its folder loaded OptiScaler), rename the loader to the next likely name so
@@ -41,7 +47,7 @@ public sealed class GameWatcher
         if (!rendering)
         {
             Log.Info($"{exe} didn't load {manifest.ProxyName} and has no graphics loaded yet; not switching");
-            Toasts.Show($"OptiScaler 没在 {game} 里加载", ManualFix);
+            Toast($"OptiScaler 没在 {game} 里加载", ManualFix);
             return;
         }
 
@@ -50,15 +56,15 @@ public sealed class GameWatcher
         catch (Exception ex)
         {
             Log.Warn($"Automatic loader switch failed in {dir}: {ex.Message}");
-            Toasts.Show($"OptiScaler 没在 {game} 里加载", ManualFix);
+            Toast($"OptiScaler 没在 {game} 里加载", ManualFix);
             return;
         }
 
         if (next is not null)
-            Toasts.Show($"重启 {game} 完成设置",
+            Toast($"重启 {game} 完成设置",
                 "游戏跳过了 OptiScaler，小组件已自动换一种方式设置。重启游戏即可使用。");
         else
-            Toasts.Show($"OptiScaler 无法在 {game} 中加载",
+            Toast($"OptiScaler 无法在 {game} 中加载",
                 "游戏把所有 OptiScaler 加载方式都跳过了。请在小组件里卸载这个游戏的 OptiScaler。");
     }
 
@@ -103,7 +109,7 @@ public sealed class GameWatcher
         while (keepRunning(this))
         {
             // Scans run on the thread pool, never on the message-loop thread, so the loop always answers Windows.
-            try { await Task.Run(Tick).ConfigureAwait(false); }
+            try { await Task.Run(() => { lock (InstallRegistry.FileGate) Tick(); }).ConfigureAwait(false); }
             catch (Exception ex) { Log.Warn($"Watcher tick failed: {ex.Message}"); }
             await Task.Delay(Interval).ConfigureAwait(false);
         }
@@ -153,14 +159,14 @@ public sealed class GameWatcher
                 switch (status.Stage)
                 {
                     case LoadedModules.Stage.Active when status.Confirmed || held >= ActiveGrace:
-                        Toasts.Show("OptiScaler 已生效",
+                        Toast("OptiScaler 已生效",
                             $"{t.Game} · {status.Api}",
                             status.HasResolution ? ResolutionLine(status) : "");
                         t.Notified = true;
                         break;
 
                     case LoadedModules.Stage.NotLite when held >= ProblemGrace:
-                        Toasts.Show($"OptiScaler 没在 {t.Game} 里运行",
+                        Toast($"OptiScaler 没在 {t.Game} 里运行",
                             status.Detail.Contains("DriverStore", StringComparison.OrdinalIgnoreCase)
                                 ? "FSR 4 由 AMD 驱动加载，没有 Lite 模型。请重启游戏。"
                                 : "FSR 4 从另一份副本加载，没有 Lite 模型。打开小组件看详情。");
@@ -173,7 +179,7 @@ public sealed class GameWatcher
                         break;
 
                     case LoadedModules.Stage.Fsr3Fallback when held >= ProblemGrace:
-                        Toasts.Show($"OptiScaler 没在 {t.Game} 里运行",
+                        Toast($"OptiScaler 没在 {t.Game} 里运行",
                             "游戏正在用 FSR 3。打开小组件，从这个游戏卸载，再重新安装并重启游戏。");
                         t.Notified = true;
                         break;
@@ -208,7 +214,7 @@ public sealed class GameWatcher
                     InstallRegistry.Remove(dir);
                     done.Add(dir);
                     Log.Info($"Uninstalled from {manifest.GameName} after it closed");
-                    Toasts.Show($"已从 {manifest.GameName} 卸载", "游戏文件夹已恢复原样。");
+                    Toast($"已从 {manifest.GameName} 卸载", "游戏文件夹已恢复原样。");
                 }
                 catch (Exception ex)
                 {
@@ -243,7 +249,7 @@ public sealed class GameWatcher
                     manifest.PendingReinstallMode = "";
                     manifest.PendingReinstallBuild = "";
                     manifest.Save(dir);
-                    Toasts.Show($"无法重新安装 {manifest.GameName} 的 OptiScaler",
+                    Toast($"无法重新安装 {manifest.GameName} 的 OptiScaler",
                         "所选版本已经不在版本库里了。");
                     continue;
                 }
@@ -254,7 +260,7 @@ public sealed class GameWatcher
                     manifest.PendingReinstallMode = "";
                     manifest.PendingReinstallBuild = "";
                     manifest.Save(dir);
-                    Toasts.Show($"无法重新安装 {manifest.GameName} 的 OptiScaler",
+                    Toast($"无法重新安装 {manifest.GameName} 的 OptiScaler",
                         "FSR 4.1.2 文件还缺着。导入后再试。");
                     continue;
                 }
@@ -268,15 +274,18 @@ public sealed class GameWatcher
                     {
                         ExePath = manifest.ExeName.Length > 0 ? Path.Combine(dir, manifest.ExeName) : null,
                     };
-                    var scan = new GameScan { Game = entry, ExeDir = dir, ExeName = manifest.ExeName };
                     var proxy = manifest.ProxyName;
 
                     Installer.Uninstall(dir, manifest);
+                    // Analyze *after* uninstall: the scan now reflects the folder we are actually installing into
+                    // (Upscalers/FrameGen/AntiCheat included). A hand-built GameScan would make the "auto" upscaler
+                    // preset and DLSS-only OptiPatcher decisions see an empty game.
+                    var scan = GameAnalyzer.Analyze(entry);
                     if (standard) Installer.InstallStandard(scan, opti, proxy);
                     else Installer.Install(scan, opti, fsr4, AppSettings.Load(), null, proxy);
                     done.Add(dir);
                     Log.Info($"Reinstalled {manifest.GameName} after it closed: {mode} mode, {opti.Build}");
-                    Toasts.Show($"已重新安装 {manifest.GameName} 的 OptiScaler",
+                    Toast($"已重新安装 {manifest.GameName} 的 OptiScaler",
                         $"现在是{(standard ? "标准" : " FSR 4.1.2 Lite ")}模式。启动游戏后生效。");
                     FolderChanged?.Invoke(dir);
                 }
@@ -294,7 +303,7 @@ public sealed class GameWatcher
                         }
                     }
                     catch (Exception saveEx) { Log.Warn($"Couldn't clear pending reinstall in {dir}: {saveEx.Message}"); }
-                    Toasts.Show($"无法重新安装 {manifest.GameName} 的 OptiScaler",
+                    Toast($"无法重新安装 {manifest.GameName} 的 OptiScaler",
                         "打开小组件重试；详情看 helper.log。");
                     FolderChanged?.Invoke(dir);
                 }
@@ -327,7 +336,7 @@ public sealed class GameWatcher
                 {
                     Log.Warn($"Pending takeover in {request.ExeDir}: build {request.Build} is no longer in the local versions folder");
                     ManualTakeoverRequest.Remove(request.ExeDir);
-                    Toasts.Show($"无法接管 {request.GameName} 的 OptiScaler",
+                    Toast($"无法接管 {request.GameName} 的 OptiScaler",
                         "所选版本已经不在版本库里了。");
                     continue;
                 }
@@ -336,7 +345,7 @@ public sealed class GameWatcher
                 {
                     Log.Warn($"Pending takeover in {request.ExeDir}: FSR 4.1.2 files are missing");
                     ManualTakeoverRequest.Remove(request.ExeDir);
-                    Toasts.Show($"无法接管 {request.GameName} 的 OptiScaler",
+                    Toast($"无法接管 {request.GameName} 的 OptiScaler",
                         "FSR 4.1.2 文件还缺着。导入后再试。");
                     continue;
                 }
@@ -350,13 +359,9 @@ public sealed class GameWatcher
                     {
                         ExePath = request.ExeName.Length > 0 ? Path.Combine(request.ExeDir, request.ExeName) : null,
                     };
-                    var scan = new GameScan
-                    {
-                        Game = entry,
-                        ExeDir = request.ExeDir,
-                        ExeName = request.ExeName,
-                        State = GameState.ManualOptiScaler,
-                    };
+                    // Do not hand-build a GameScan: Analyze fills in Upscalers/FrameGen/AntiCheat, which the auto
+                    // upscaler preset and OptiPatcher decisions need.
+                    var scan = GameAnalyzer.Analyze(entry);
 
                     Installer.InstallAdoptingManual(scan, opti, fsr4, AppSettings.Load(), standard, null, request.BackupOld);
                     InstallRegistry.Add(request.ExeDir);
@@ -364,7 +369,7 @@ public sealed class GameWatcher
                     done.Add(request.ExeDir);
                     Log.Info($"Took over manual OptiScaler in {request.ExeDir} after it closed: " +
                              $"{(standard ? "standard" : "lite")} mode, {opti.Build}");
-                    Toasts.Show($"已接管 {request.GameName} 的 OptiScaler",
+                    Toast($"已接管 {request.GameName} 的 OptiScaler",
                         $"现在是{(standard ? "标准" : " FSR 4.1.2 Lite ")}模式。启动游戏后生效。");
                     FolderChanged?.Invoke(request.ExeDir);
                 }
@@ -372,7 +377,7 @@ public sealed class GameWatcher
                 {
                     Log.Warn($"Pending takeover after close failed in {request.ExeDir}: {ex.Message}");
                     ManualTakeoverRequest.Remove(request.ExeDir);
-                    Toasts.Show($"无法接管 {request.GameName} 的 OptiScaler",
+                    Toast($"无法接管 {request.GameName} 的 OptiScaler",
                         "打开小组件重试；详情看 helper.log。");
                     FolderChanged?.Invoke(request.ExeDir);
                 }

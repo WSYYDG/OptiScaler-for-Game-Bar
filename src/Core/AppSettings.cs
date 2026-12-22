@@ -89,7 +89,12 @@ public sealed class AppSettings
 
     public void Save()
     {
-        AppPaths.Ensure();
-        File.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Json));
+        lock (SaveGate)
+        {
+            AppPaths.Ensure();
+            AtomicFile.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Json));
+        }
     }
+
+    private static readonly object SaveGate = new();
 }

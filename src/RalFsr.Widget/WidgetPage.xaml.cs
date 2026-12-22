@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Gaming.XboxGameBar;
 using Windows.ApplicationModel;
@@ -35,6 +36,8 @@ namespace RalFsr.Widget
         private bool _suppressOverlayEvent;
         private readonly List<string> _scaleKeys = new List<string>();
         private bool _busy;
+        private readonly SemaphoreSlim _refreshGate = new SemaphoreSlim(1, 1);
+        private int _stateSeq;
         private int _installedCount;
         private bool _installedExpanded;
         private bool _suppressVersionEvent;
@@ -124,6 +127,21 @@ namespace RalFsr.Widget
         private async Task RefreshAsync(bool quiet)
         {
             if (_busy) return;
+            var seq = ++_stateSeq;
+            await _refreshGate.WaitAsync();
+            try
+            {
+                if (seq != _stateSeq || _busy) return; // a newer refresh or command superseded this response
+                await RefreshCoreAsync(quiet);
+            }
+            finally
+            {
+                _refreshGate.Release();
+            }
+        }
+
+        private async Task RefreshCoreAsync(bool quiet)
+        {
             if (!quiet) StatusText.Text = "";
 
             string targetName = "", targetIsGame = "false";
@@ -241,7 +259,9 @@ namespace RalFsr.Widget
             // Keep polling while downloading, or while an installed game isn't fully active yet / might change.
             var watchGame = game != null && Json.Bool(game, "installed");
             var widgetUpdating = Json.Bool(Json.Obj(state, "widget"), "updating"); // keep the progress bar moving
-            if (Json.Bool(opti, "busy") || fsr4Busy || !fsr4Ready || watchGame || widgetUpdating) _poll.Start(); else _poll.Stop();
+            // No !fsr4Ready here: with FSR 4 auto-download off, a missing file is a stable state, not progress.
+            // Polling forever for it kept the widget refreshing every 2 s on every standard-mode-only install.
+            if (Json.Bool(opti, "busy") || fsr4Busy || watchGame || widgetUpdating) _poll.Start(); else _poll.Stop();
             RenderInstalled(Json.Arr(state, "installed"));
             RenderUpdates(Json.Num(state, "updatesAvailable"));
             ApplyMoreVisibility();
@@ -933,16 +953,19 @@ namespace RalFsr.Widget
 
         private async void Primary_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(_exeDir)) return;
+            var exeDir = _exeDir;
+            if (string.IsNullOrEmpty(exeDir)) return;
             if (_gameInstalled)
             {
-                await RunCommandAsync("remove", "exeDir", _exeDir);
+                await RunCommandAsync("remove", "exeDir", exeDir);
                 return;
             }
             if (_gameState == "ManualOptiScaler")
             {
-                var target = _installMode == "standard" ? "普通 OptiScaler" : "FSR 4.1.2 Lite";
-                var risky = !string.IsNullOrEmpty(_antiCheatName);
+                var mode = _installMode;
+                var antiCheat = _antiCheatName;
+                var target = mode == "standard" ? "普通 OptiScaler" : "FSR 4.1.2 Lite";
+                var risky = !string.IsNullOrEmpty(antiCheat);
                 var backupBox = new CheckBox
                 {
                     Content = "接管前备份现在的手动版（推荐，卸载时可还原）",
@@ -954,7 +977,7 @@ namespace RalFsr.Widget
                 {
                     adoptContent.Children.Add(new TextBlock
                     {
-                        Text = $"在游戏目录里检测到 {_antiCheatName}（反作弊）。\n\n" +
+                        Text = $"在游戏目录里检测到 {antiCheat}（反作弊）。\n\n" +
                                "注入 OptiScaler 可能被反作弊拦截，甚至导致账号被封。\n" +
                                "确定要承担风险继续吗？",
                         TextWrapping = TextWrapping.Wrap,
@@ -982,22 +1005,34 @@ namespace RalFsr.Widget
                 };
                 UseRedPrimaryButton(dialog);
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+                if (!string.Equals(exeDir, _exeDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    StatusText.Text = "游戏已切换，请重新确认。";
+                    return;
+                }
                 var backupOld = backupBox.IsChecked == true;
-                await RunCommandAsync("adoptManual", "exeDir", _exeDir, "mode", _installMode,
+                await RunCommandAsync("adoptManual", "exeDir", exeDir, "mode", mode,
                     "allowAntiCheat", risky ? "true" : "false", "backupOld", backupOld ? "true" : "false");
                 return;
             }
             if (_gameState == "AntiCheat" && !await ConfirmAntiCheatAsync()) return;
+            if (!string.Equals(exeDir, _exeDir, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText.Text = "游戏已切换，请重新确认。";
+                return;
+            }
             var loader = (LoaderCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
-            await RunCommandAsync("install", "exeDir", _exeDir, "loader", loader, "mode", _installMode,
+            await RunCommandAsync("install", "exeDir", exeDir, "loader", loader, "mode", _installMode,
                 "allowAntiCheat", string.IsNullOrEmpty(_antiCheatName) ? "false" : "true");
         }
 
         private async void ReinstallButton_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(_exeDir) || !_gameInstalled) return;
-            var target = _installMode == "standard" ? "普通 OptiScaler" : "FSR 4.1.2 Lite";
-            var switching = !string.Equals(_installMode, _installedMode, StringComparison.OrdinalIgnoreCase);
+            var exeDir = _exeDir;
+            var mode = _installMode;
+            if (string.IsNullOrEmpty(exeDir) || !_gameInstalled) return;
+            var target = mode == "standard" ? "普通 OptiScaler" : "FSR 4.1.2 Lite";
+            var switching = !string.Equals(mode, _installedMode, StringComparison.OrdinalIgnoreCase);
             var dialog = new ContentDialog
             {
                 Title = switching ? "切换安装模式并重装？" : "更新 OptiScaler？",
@@ -1011,7 +1046,12 @@ namespace RalFsr.Widget
             };
             if (switching) UseRedPrimaryButton(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            await RunCommandAsync("updateGame", "exeDir", _exeDir, "mode", _installMode);
+            if (!string.Equals(exeDir, _exeDir, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText.Text = "游戏已切换，请重新确认。";
+                return;
+            }
+            await RunCommandAsync("updateGame", "exeDir", exeDir, "mode", mode);
         }
 
         private void MoreToggle_Click(object sender, RoutedEventArgs e)
@@ -1039,8 +1079,10 @@ namespace RalFsr.Widget
         /// <summary>"卸载 when the game closes" (asks first), or cancels it.</summary>
         private async void ExitUninstall_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(_exeDir)) return;
-            if (!_removeOnExit)
+            var exeDir = _exeDir;
+            var removeOnExit = _removeOnExit;
+            if (string.IsNullOrEmpty(exeDir)) return;
+            if (!removeOnExit)
             {
                 var dialog = new ContentDialog
                 {
@@ -1053,7 +1095,12 @@ namespace RalFsr.Widget
                 UseRedPrimaryButton(dialog);
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             }
-            await RunCommandAsync("removeOnExit", "exeDir", _exeDir, "on", _removeOnExit ? "false" : "true");
+            if (!string.Equals(exeDir, _exeDir, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText.Text = "游戏已切换，请重新确认。";
+                return;
+            }
+            await RunCommandAsync("removeOnExit", "exeDir", exeDir, "on", removeOnExit ? "false" : "true");
         }
 
         /// <summary>A row in the Installed list: asks first, since the whole row is the button.</summary>
@@ -1362,6 +1409,7 @@ namespace RalFsr.Widget
         private async Task<JsonObject> RunCommandAsync(string cmd, params string[] pairs)
         {
             if (_busy) return null;
+            _stateSeq++; // invalidate any state response still in flight
             _busy = true;
 
             // Disabling the buttons takes focus away from the one just pressed, and Windows scrolls to wherever focus

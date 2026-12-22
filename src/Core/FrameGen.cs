@@ -37,6 +37,11 @@ public sealed class FrameGenSettings
     /// <summary>The top config folder the widget had to create (the game hadn't run yet), removed again when empty.</summary>
     public string EngineIniCreatedDir { get; set; } = "";
 
+    /// <summary>Whether r.NGX.DLSS.DilateMotionVectors already existed in [SystemSettings] before the widget changed it.</summary>
+    public bool EngineIniHadKey { get; set; }
+    /// <summary>The value to put back when EngineIniHadKey is true.</summary>
+    public string EngineIniOldValue { get; set; } = "";
+
     /// <summary>The recommended output and fine-tune values: the game's preset when it has one, else the general defaults.</summary>
     public void ApplyRecommended(FrameGenPreset? preset)
     {
@@ -185,6 +190,8 @@ public static class FrameGen
         if (s.EngineIniPath.Length > 0) return; // already applied
         var path = EngineIniPath(exeDir);
         if (path is null) return;
+        s.EngineIniHadKey = IniFile.Get(path, "SystemSettings", DilateKey) is not null;
+        s.EngineIniOldValue = IniFile.Get(path, "SystemSettings", DilateKey) ?? "";
 
         var existed = File.Exists(path);
         if (existed)
@@ -212,9 +219,9 @@ public static class FrameGen
     }
 
     /// <summary>Takes the line out again (and the section or file, when the widget added them). Never throws.</summary>
-    public static void UndoEngineIni(FrameGenSettings? s)
+    public static bool UndoEngineIni(FrameGenSettings? s)
     {
-        if (s is null || s.EngineIniPath.Length == 0) return;
+        if (s is null || s.EngineIniPath.Length == 0) return true;
         var path = s.EngineIniPath;
         try
         {
@@ -223,7 +230,32 @@ public static class FrameGen
                 if (File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
                     File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
                 var lines = File.ReadAllLines(path).ToList();
-                lines.RemoveAll(l => Regex.IsMatch(l.Trim(), "^" + Regex.Escape(DilateKey) + @"\s*=", RegexOptions.IgnoreCase));
+                if (s.EngineIniHadKey)
+                {
+                    IniFile.SetValues(path, new[] { new InstallConfig.IniValue("SystemSettings", DilateKey, s.EngineIniOldValue) });
+                    lines = File.ReadAllLines(path).ToList();
+                }
+                else
+                {
+                    // Only the line this widget added, only inside [SystemSettings]; other sections and the user's own
+                    // value elsewhere in the file were never ours to delete.
+                    var filtered = new List<string>(lines.Count);
+                    var inSystem = false;
+                    foreach (var line in lines)
+                    {
+                        var t = line.Trim();
+                        if (t.Length >= 2 && t[0] == '[' && t[^1] == ']')
+                        {
+                            inSystem = t[1..^1].Trim().Equals("SystemSettings", StringComparison.OrdinalIgnoreCase);
+                            filtered.Add(line);
+                            continue;
+                        }
+                        if (inSystem && Regex.IsMatch(t, "^" + Regex.Escape(DilateKey) + @"\s*=", RegexOptions.IgnoreCase))
+                            continue;
+                        filtered.Add(line);
+                    }
+                    lines = filtered;
+                }
                 if (s.EngineIniAddedSection)
                 {
                     // Drop the [SystemSettings] header when nothing else ended up under it.
@@ -247,6 +279,7 @@ public static class FrameGen
         catch (Exception ex)
         {
             Log.Warn($"Couldn't remove {DilateLine} from {path}: {ex.Message}");
+            return false;
         }
         try
         {
@@ -263,6 +296,9 @@ public static class FrameGen
         s.EngineIniCreated = false;
         s.EngineIniAddedSection = false;
         s.EngineIniCreatedDir = "";
+        s.EngineIniHadKey = false;
+        s.EngineIniOldValue = "";
+        return true;
     }
 
     // ------------------------------------------------------------------ log
