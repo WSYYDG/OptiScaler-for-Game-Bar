@@ -2,6 +2,13 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.87 — 所有安装模式都能看分辨率，开放帧生成面板
+
+- standard 模式也会自动打开 OptiScaler 日志（LogToFile=true / LogLevel=2），主卡片能看到渲染↔输出分辨率
+- 「实验功能（帧生成）」不再只限 Lite：DX12 + standard 安装也会显示
+- 已安装的 standard 游戏在下一次 Host State 时自动补上日志开关；正在运行的那次会话需重启游戏才生效
+- Installer.InstallStandard 仍保持「原样保留包的 ini」的契约；日志开关由 HostService 在安装后/状态刷新时写
+
 ## 1.1.86 — 审查修复续篇
 
 - Widget：版本/loader 下拉和已安装列表按内容签名更新，不再每 2 秒 Clear/重建丢失焦点

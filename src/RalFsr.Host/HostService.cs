@@ -200,6 +200,8 @@ public sealed class HostService
                 {
                     Installer.ApplyOverlay(dir, _settings.ShowResolutionOverlay, OverlayLookFor(dir), _settings.OverlayPosition);
                     Installer.ApplyWatermark(dir, _settings.ShowFsr4Watermark);
+                    if (InstallManifest.TryLoad(dir) is InstallManifest { InstallMode: "standard" })
+                        Installer.EnableDiagnosticLog(dir);
                     // Before 1.1.33 the widget forced Quality (1.5x) on games it saw at full resolution. The game's own
                     // setting does that job (after a resolution change, in Forza Horizon 6), so those go back to it once.
                     if (InstallManifest.TryLoad(dir) is { AutoFixedNativeAA: true } fixedManifest)
@@ -330,6 +332,7 @@ public sealed class HostService
         // Horizon 6 stays on Native AA whatever its preset says). Switch it to Quality once; an explicit picker
         // choice, including Native AA, is never overridden.
         var manifest = InstallManifest.TryLoad(exeDir);
+        if (manifest?.InstallMode == "standard") Installer.EnableDiagnosticLog(exeDir);
 
         // The game's window height sizes its overlay. Remember it, and re-size the overlay when it changes (a new
         // resolution, or the handheld docked to a TV), ready for the next launch.
@@ -362,7 +365,7 @@ public sealed class HostService
             Toasts.Show($"已关闭 {scan.Game.Name} 的帧生成",
                 "帧生成是给 DirectX 12 游戏用的，这个 Vulkan 游戏开着它会让 OptiScaler 加载不了。请重启游戏。");
         }
-        var frameGen = api == "DX12" && manifest?.InstallMode != "standard"
+        var frameGen = api == "DX12" && manifest is not null
             ? FrameGenJson(scan, manifest, window.ProcessId, exeDir, live)
             : null;
         var nothingToUpgrade = GameScan.NothingToUpgrade(scan.State, CompatList.IsLoaded, compat is not null, api);
@@ -1044,6 +1047,7 @@ public sealed class HostService
         if (standard)
         {
             var generic = Installer.InstallStandard(scan, _opti, loader);
+            Installer.EnableDiagnosticLog(exeDir);
             InstallRegistry.Add(exeDir);
             Forget(exeDir);
             return new
@@ -1126,6 +1130,7 @@ public sealed class HostService
         try
         {
             var manifest = Installer.InstallAdoptingManual(scan, _opti, fsr4, _settings, standard, OverlayLookFor(exeDir), backupOld);
+            if (manifest.InstallMode == "standard") Installer.EnableDiagnosticLog(exeDir);
             ManualTakeoverRequest.Remove(exeDir);
             InstallRegistry.Add(exeDir);
             Forget(exeDir);

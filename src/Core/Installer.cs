@@ -329,6 +329,23 @@ public static class Installer
         if (File.Exists(ini)) IniFile.SetValues(ini, InstallConfig.Overlay(on, look, position));
     }
 
+    /// <summary>
+    /// Turns on the two info-level log keys the widget needs to read live resolution and active-confirmation state.
+    /// Standard installs otherwise keep the package default (LogToFile auto = false). No-op when already on.
+    /// </summary>
+    public static void EnableDiagnosticLog(string exeDir)
+    {
+        var ini = Path.Combine(exeDir, "OptiScaler.ini");
+        if (!File.Exists(ini)) return;
+        if (string.Equals(IniFile.Get(ini, "Log", "LogToFile"), "true", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(IniFile.Get(ini, "Log", "LogLevel"), "2", StringComparison.OrdinalIgnoreCase)) return;
+        IniFile.SetValues(ini, new[]
+        {
+            new InstallConfig.IniValue("Log", "LogToFile", "true"),
+            new InstallConfig.IniValue("Log", "LogLevel", "2"),
+        });
+    }
+
     private static readonly Dictionary<string, bool> KnownKeys = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
