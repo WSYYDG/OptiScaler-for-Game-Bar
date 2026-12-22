@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "updated": "2026-11-01",
+  "about": "Recommended frame generation settings per game for FSR 4.1 Lite's Experimental section. A copy is built into the widget; the widget also reads this file from GitHub every 6 hours and uses whichever copy has the higher version, so raise version with every change. output: fsrfg or xefg. hudFix, hudLimit (1 to 5) and immediate apply to OptiFG only. input (optional) overrides the automatic choice; xboxInput does the same for the Xbox app / Game Pass version. source: rogallylife (tested on a ROG Ally X) or wiki (OptiScaler's game page). The widget adds OptiScaler's own list of games where HUDFix doesn't work.",
+  "games": [
+    {
+      "name": "Red Dead Redemption 2",
+      "aliases": ["Red Dead Redemption II"],
+      "output": "fsrfg",
+      "hudFix": true,
+      "hudLimit": 1,
+      "immediate": false,
+      "note": "如果 HUD 闪烁，在游戏里打开垂直同步（V-Sync）。",
+      "source": "rogallylife"
+    },
+    {
+      "name": "Control Ultimate Edition",
+      "aliases": ["Control"],
+      "output": "xefg",
+      "hudFix": false,
+      "hudLimit": 1,
+      "immediate": false,
+      "note": "把游戏亮度保持默认，胶片颗粒和动态模糊关掉。",
+      "source": "rogallylife"
+    },
+    {
+      "name": "UNCHARTED: Legacy of Thieves Collection",
+      "aliases": ["Uncharted Legacy of Thieves Collection"],
+      "output": "fsrfg",
+      "hudFix": true,
+      "hudLimit": 1,
+      "immediate": true,
+      "note": "把游戏亮度保持默认。HUD 可能会短暂重影。",
+      "source": "rogallylife"
+    },
+    {
+      "name": "Palworld",
+      "output": "fsrfg",
+      "hudFix": true,
+      "hudLimit": 1,
+      "immediate": false,
+      "xboxInput": "optifg",
+      "note": "Xbox 版的 DLSS 帧生成坏了，所以改用 OptiFG。",
+      "source": "wiki"
+    },
+    {
+      "name": "Kingdom Come: Deliverance II",
+      "output": "xefg",
+      "hudFix": true,
+      "hudLimit": 1,
+      "immediate": false,
+      "note": "开 HDR 时，XeSS 可能需要在游戏的 user.cfg 里加 r_HDRPipeline=2。",
+      "source": "wiki"
+    },
+    {
+      "name": "Dead Island 2",
+      "output": "fsrfg",
+      "hudFix": true,
+      "hudLimit": 1,
+      "immediate": false,
+      "note": "",
+      "source": "wiki"
+    }
+  ],
+  "hudFixIncompatible": [
+    "Alan Wake 2", "Assassin's Creed: Mirage", "Avatar Frontiers of Pandora", "Cyberpunk 2077", "Dragon Age: The Veilguard",
+    "Dragon's Dogma 2", "Dying Light 2", "F1 2020", "F1 2021", "Final Fantasy VII Rebirth", "Ghost of Tsushima",
+    "Grand Theft Auto V Enhanced", "Marvel's Guardians of the Galaxy", "Marvel's Spider-Man", "Marvel's Spider-Man: Miles Morales",
+    "Marvel's Spider-Man 2", "Metro Exodus Enhanced Edition", "Ninja Gaiden 4", "Rise of the Tomb Raider",
+    "Shadow of the Tomb Raider", "Star Wars Outlaws", "Stellar Blade", "The Last of Us Part 1", "Uncharted 4"
+  ]
+}

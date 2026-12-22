@@ -1,0 +1,650 @@
+<Page x:Class="RalFsr.Widget.WidgetPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:RalFsr.Widget" Background="{StaticResource SurfaceBrush}">
+
+    <Page.Resources>
+        <!-- 渲染分辨率 choices: one row of buttons, one D-pad press per option. The chosen one turns red (code). -->
+        <Style x:Key="ChipButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0,8" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Background" Value="{StaticResource ChipBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+
+        <!-- A tappable row in the 其他设置 and Installed lists: icon, text, chevron or switch -->
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="#FF2E323B" />
+            <Setter Property="BorderBrush" Value="#FF4B5160" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14,11" />
+        </Style>
+
+        <Style x:Key="RowIcon" TargetType="FontIcon">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Margin" Value="4,0,0,-8" />
+        </Style>
+
+        <Style x:Key="Panel" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+
+        <!-- The thin line between rows in a list panel -->
+        <Style x:Key="RowLine" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{StaticResource LineBrush}" />
+        </Style>
+
+        <!-- Switch without its On/Off text, so it sits at the right end of a row -->
+        <Style x:Key="RowSwitch" TargetType="ToggleSwitch">
+            <Setter Property="OnContent" Value="" />
+            <Setter Property="OffContent" Value="" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="0,-6,-12,-6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- LinkGame-style main actions: big, round, one line title and one line hint. -->
+        <Style x:Key="BigActionButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="MinHeight" Value="64" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="#FF2E323B" />
+            <Setter Property="BorderBrush" Value="#FF4B5160" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#FFF3F5F8" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+    </Page.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
+        <!-- Controller and arrow-key navigation: move to the nearest control in the pressed direction. Inherited by
+             every control inside. -->
+        <StackPanel Padding="12,10,12,14" Spacing="10" XYFocusKeyboardNavigation="Enabled" XYFocusUpNavigationStrategy="NavigationDirectionDistance" XYFocusDownNavigationStrategy="NavigationDirectionDistance" XYFocusLeftNavigationStrategy="NavigationDirectionDistance" XYFocusRightNavigationStrategy="NavigationDirectionDistance">
+            <StackPanel.ChildrenTransitions>
+                <TransitionCollection>
+                    <EntranceThemeTransition FromVerticalOffset="16" IsStaggeringEnabled="True" />
+                    <!-- No RepositionThemeTransition here: when a section grew (update progress in 其他设置), the
+                         sections below slid into place and briefly overlapped it. They now move at once. -->
+                </TransitionCollection>
+            </StackPanel.ChildrenTransitions>
+
+            <TextBlock x:Name="DeviceText" Visibility="Collapsed" Text="正在检查设备…" />
+
+            <!-- Manual game picker: covers launchers/games the automatic scan does not know -->
+            <Button x:Name="PickGameButton" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Padding="12,6" Content="未识别到游戏？手动选择 exe…" Click="PickGameButton_Click" />
+
+            <!-- Device problems (wrong device, or the official ASUS route applies) -->
+            <Border x:Name="DeviceBanner" Visibility="Collapsed" Padding="12" CornerRadius="10" Background="{StaticResource WarnTintBrush}" BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="DeviceBannerText" TextWrapping="Wrap" FontSize="13" />
+                    <!-- Informational notes only (ROG Xbox Ally preview driver, experimental RDNA 2) -->
+                    <Button x:Name="HideNoteButton" Style="{StaticResource QuietButton}" Visibility="Collapsed" HorizontalAlignment="Left" Background="Transparent" BorderBrush="{StaticResource WarnBrush}" CornerRadius="8" Padding="12,6" FontSize="13" Content="隐藏此提示" Click="HideNote_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- The game under the overlay -->
+            <Border x:Name="GameCard" Style="{StaticResource Panel}">
+                <StackPanel>
+                    <!-- Title area: game name and details on a slightly lighter band -->
+                    <Border Background="{StaticResource CardBrush}" CornerRadius="11,11,0,0" Padding="14,10">
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="GameName" Text="正在寻找游戏…" FontFamily="{StaticResource DisplayFont}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="GameMeta" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Padding="12" Spacing="10">
+                        <StackPanel.ChildrenTransitions>
+                            <TransitionCollection>
+                                <RepositionThemeTransition />
+                            </TransitionCollection>
+                        </StackPanel.ChildrenTransitions>
+
+                        <!-- Live status: is OptiScaler really running in the game right now -->
+                        
+
+                        <!-- 帧生成 confirmed running from OptiScaler's log (实验功能 section) -->
+                        
+
+                        <!-- 渲染 to output resolution, with a bar showing how far it's upscaling -->
+                        
+                        <!-- Fallback text when only widths are known -->
+                        
+
+                        
+                        <!-- From OptiScaler's community Compatibility List: the upscalers that work in this game -->
+                        
+
+                        <!-- Local version library and the loader (injection) name -->
+                        
+
+                        
+
+                        <!-- Per-game render resolution override: only shown for games that already have one (code) -->
+                        
+
+                        
+
+                        
+
+                        
+
+                        <!-- 实验功能: OptiScaler features still being tried out. Closed unless one is on for this game. -->
+                        
+                    <Border x:Name="AutoFixBanner" Visibility="Collapsed" Padding="10" CornerRadius="10" Background="{StaticResource GoodTintBrush}" BorderBrush="{StaticResource GoodLineBrush}" BorderThickness="1">
+                            <TextBlock x:Name="AutoFixText" FontSize="13" TextWrapping="Wrap" />
+                        </Border><StackPanel x:Name="GameActions" Spacing="8" Margin="0,2,0,0">
+                            <Button x:Name="PrimaryButton" Style="{StaticResource BigActionButton}" Click="Primary_Click">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon x:Name="PrimaryIcon" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="24" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="PrimaryText" Text="安装 OptiScaler" FontSize="20" FontWeight="SemiBold" />
+                                        <TextBlock Text="安装或移除当前游戏的 OptiScaler" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <!-- 已安装的游戏 the game being played: its files are locked, so uninstalling waits for it to close -->
+                            <Button x:Name="ExitUninstallButton" Style="{StaticResource BigActionButton}" Visibility="Collapsed" Click="ExitUninstall_Click">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon x:Name="ExitUninstallIcon" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="24" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ExitUninstallText" Text="关闭游戏后卸载" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="关闭游戏后完成卸载" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="SwitchLoaderButton" Style="{StaticResource BigActionButton}" Visibility="Collapsed" Click="SwitchLoader_Click">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="24" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="切换注入方式" FontSize="18" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="SwitchLoaderSubText" Text="换一个不与游戏冲突的 DLL 名" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                        </StackPanel><Button x:Name="ReinstallButton" Style="{StaticResource BigActionButton}" Visibility="Collapsed" Click="ReinstallButton_Click">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="24" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ReinstallText" Text="重新安装 / 切换安装模式" FontSize="18" FontWeight="SemiBold" />
+                                    <TextBlock Text="同模式保留设置 · 切换模式会重装" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </Button><Button x:Name="MoreToggleButton" Style="{StaticResource BigActionButton}" Click="MoreToggle_Click">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="24" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MoreToggleText" Text="更多设置" FontSize="18" FontWeight="SemiBold" />
+                                    <TextBlock Text="版本、安装预设、叠加层、其他" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                </StackPanel>
+                                <TextBlock x:Name="MoreChevron" Grid.Column="2" Text="▸" FontSize="20" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </Grid>
+                        </Button><StackPanel x:Name="MoreDetailsPanel" Visibility="Collapsed" Spacing="10" Margin="0,2,0,0"><StackPanel x:Name="ChoicePanel" Spacing="6">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="3">
+                                    <TextBlock Text="OptiScaler 版本" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                    <ComboBox x:Name="OptiVersionCombo" HorizontalAlignment="Stretch" SelectionChanged="OptiVersionCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="注入方式（不会覆盖同名 DLL）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                    <ComboBox x:Name="LoaderCombo" HorizontalAlignment="Stretch" SelectionChanged="LoaderCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6" />
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="安装模式" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                <ComboBox x:Name="InstallModeCombo" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="InstallModeCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6">
+                                    <ComboBoxItem Content="普通 OptiScaler" Tag="standard" />
+                                    <ComboBoxItem Content="FSR 4.1.2 Lite（一键）" Tag="lite" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="安装前预设（下次安装 / 重装生效）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="超分" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <ComboBox x:Name="PresetUpscalerCombo" HorizontalAlignment="Stretch" FontSize="12" SelectionChanged="PresetCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6">
+                                            <ComboBoxItem Content="自动" Tag="auto" />
+                                            <ComboBoxItem Content="FSR" Tag="fsr" />
+                                            <ComboBoxItem Content="DLSS" Tag="dlss" />
+                                            <ComboBoxItem Content="XeSS" Tag="xess" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="FSR4 档位" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <ComboBox x:Name="PresetFsr4Combo" HorizontalAlignment="Stretch" FontSize="12" SelectionChanged="PresetCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6">
+                                            <ComboBoxItem Content="自动" Tag="auto" />
+                                            <ComboBoxItem Content="原生 AA" Tag="0" />
+                                            <ComboBoxItem Content="质量" Tag="1" />
+                                            <ComboBoxItem Content="均衡" Tag="2" />
+                                            <ComboBoxItem Content="性能" Tag="3" />
+                                            <ComboBoxItem Content="DRS" Tag="4" />
+                                            <ComboBoxItem Content="极致性能" Tag="5" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="2">
+                                        <TextBlock Text="帧生成" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <ComboBox x:Name="PresetFrameGenCombo" HorizontalAlignment="Stretch" FontSize="12" SelectionChanged="PresetCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6">
+                                            <ComboBoxItem Content="自动" Tag="auto" />
+                                            <ComboBoxItem Content="关" Tag="off" />
+                                            <ComboBoxItem Content="FSR" Tag="fsr" />
+                                            <ComboBoxItem Content="XeSS" Tag="xess" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Spacing="2">
+                                        <TextBlock Text="OptiPatcher" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <ComboBox x:Name="PresetOptiPatcherCombo" HorizontalAlignment="Stretch" FontSize="12" SelectionChanged="PresetCombo_SelectionChanged" CornerRadius="10" Background="#FF22262D" BorderBrush="#FF3A404A" BorderThickness="1" Padding="10,6">
+                                            <ComboBoxItem Content="自动" Tag="auto" />
+                                            <ComboBoxItem Content="安装" Tag="on" />
+                                            <ComboBoxItem Content="不安装" Tag="off" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                            <TextBlock x:Name="VersionsFolderText" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                            <Button x:Name="AddOptiVersionButton" Style="{StaticResource RowButton}" Click="AddOptiVersion_Click" Content="添加 OptiScaler 版本…（zip / 7z / 文件夹）" FontSize="13" Margin="0,4,0,0" />
+                        </StackPanel><StackPanel x:Name="ScalePanel" Visibility="Collapsed" Spacing="6">
+                            <TextBlock Text="渲染分辨率" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            <Grid x:Name="ScaleChips" ColumnSpacing="6" />
+                        </StackPanel><StackPanel x:Name="ResolutionPanel" Visibility="Collapsed" Spacing="2">
+                            <Grid>
+                                <TextBlock Text="渲染" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="输出" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid>
+                                <TextBlock x:Name="RenderResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="OutputResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" HorizontalAlignment="Right" />
+                            </Grid>
+                            <ProgressBar x:Name="ResolutionBar" Minimum="0" Maximum="100" Height="6" Margin="0,6,0,0" Foreground="{StaticResource RalRedBrush}" Background="{StaticResource ChipBrush}" />
+                        </StackPanel><TextBlock x:Name="ResolutionText" FontSize="12" Foreground="{StaticResource MutedBrush}" Visibility="Collapsed" /><TextBlock x:Name="CompatText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><TextBlock x:Name="OptiPatcherStateText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><StackPanel x:Name="ExperimentalPanel" Visibility="Collapsed" Spacing="10">
+                            <Border Style="{StaticResource RowLine}" Margin="0,2,0,0" />
+                            <Button x:Name="ExperimentalToggle" Style="{StaticResource RowButton}" Padding="2,4" Click="ExperimentalToggle_Click">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="15" Foreground="{StaticResource WarnBrush}" />
+                                        <TextBlock Text="实验功能" FontSize="14" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ExperimentalChevron" Text="▸" HorizontalAlignment="Right" Foreground="{StaticResource MutedBrush}" />
+                                </Grid>
+                            </Button>
+
+                            <StackPanel x:Name="ExperimentalBody" Visibility="Collapsed" Spacing="10">
+                                <TextBlock x:Name="OwnFsrFgText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Text="此游戏自带 FSR 帧生成：在游戏画质设置里开启。" />
+
+                                <StackPanel x:Name="FgControls" Spacing="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="帧生成" FontSize="14" />
+                                            <TextBlock Text="重启游戏后生效。" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="FgSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgSwitch_Toggled" AutomationProperties.Name="帧生成" />
+                                    </Grid>
+                                    <!-- Shown while the running game started before the last change (OptiScaler reads these at launch) -->
+                                    <Border x:Name="FgRestartBanner" Visibility="Collapsed" Padding="12,10" CornerRadius="10" Background="{StaticResource WarnTintBrush}" BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="16" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="FgRestartText" Grid.Column="1" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="FgInputText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    <!-- This game's recommended settings (preset list), and OptiScaler's HUD 修复 warning -->
+                                    <TextBlock x:Name="FgPresetText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GoodTextBrush}" />
+                                    <TextBlock x:Name="FgHudFixWarning" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" />
+
+                                    <StackPanel x:Name="FgOptions" Spacing="10" Visibility="Collapsed">
+                                        <!-- 输出: FSR frame generation (default, more FPS) or XeSS (cleaner image) -->
+                                        <Grid x:Name="FgOutputChips" ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="FgFsrChip" Style="{StaticResource ChipButton}" Content="FSR（帧数更高）" Tag="fsrfg" Click="FgOutput_Click" />
+                                            <Button x:Name="FgXessChip" Grid.Column="1" Style="{StaticResource ChipButton}" Content="XeSS（画面更干净）" Tag="xefg" Click="FgOutput_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="FgXessText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" Text="XeSS 需要无边框全屏或窗口全屏，第一次还要多重启一次游戏。" />
+
+                                        <!-- 微调: OptiFG only (the other inputs bring the game's own HUD-less image) -->
+                                        <StackPanel x:Name="FgFineTune" Spacing="8">
+                                            <TextBlock Text="微调" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="HUD 修复" FontSize="14" VerticalAlignment="Center" />
+                                                <ToggleSwitch x:Name="FgHudFixSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgHudFix_Toggled" AutomationProperties.Name="HUD 修复" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="40" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="HUD 修复范围" FontSize="14" VerticalAlignment="Center" />
+                                                <Button x:Name="FgLimitDown" Grid.Column="1" Style="{StaticResource ChipButton}" Width="44" Content="−" Tag="-1" Click="FgLimit_Click" AutomationProperties.Name="减少 HUD 修复范围" />
+                                                <TextBlock x:Name="FgLimitText" Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
+                                                <Button x:Name="FgLimitUp" Grid.Column="3" Style="{StaticResource ChipButton}" Width="44" Content="+" Tag="1" Click="FgLimit_Click" AutomationProperties.Name="增加 HUD 修复范围" />
+                                            </Grid>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="立即捕获" FontSize="14" VerticalAlignment="Center" />
+                                                <ToggleSwitch x:Name="FgImmediateSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgImmediate_Toggled" AutomationProperties.Name="立即捕获" />
+                                            </Grid>
+                                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Text="菜单或字幕拖影时，可提高范围或开启“立即捕获”。关闭 RTSS，或在它的设置里开启 Use Microsoft Detours API hooking。改完重启游戏。" />
+                                        </StackPanel>
+                                        <Button x:Name="FgResetButton" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Background="{StaticResource ChipBrush}" BorderThickness="0" CornerRadius="8" Content="恢复推荐设置" Click="FgReset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel></StackPanel><Border x:Name="ActiveBadge" Visibility="Collapsed" Padding="12,10" CornerRadius="10" BorderThickness="1">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse x:Name="ActiveDot" Width="10" Height="10" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ActiveText" Grid.Column="1" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <FontIcon x:Name="ActiveIcon" Grid.Column="2" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="18" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border><Border x:Name="FgBadge" Visibility="Collapsed" Padding="12,10" CornerRadius="10" BorderThickness="1" Background="{StaticResource GoodTintBrush}" BorderBrush="{StaticResource GoodLineBrush}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="16" Foreground="{StaticResource GoodBrush}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FgBadgeText" Grid.Column="1" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource GoodTextBrush}" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border><TextBlock x:Name="GameStatus" FontSize="14" TextWrapping="Wrap" /></StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 其他设置: one grouped list -->
+            <TextBlock x:Name="SetupLabel" Text="其他设置" Style="{StaticResource SectionLabel}" />
+            <Border x:Name="SetupBorder" Style="{StaticResource Panel}">
+                <StackPanel>
+                    <!-- The widget's own version; the row checks for updates -->
+                    <Button x:Name="CheckUpdatesButton" Style="{StaticResource RowButton}" Click="CheckUpdates_Click" CornerRadius="11,11,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Style="{StaticResource RowIcon}" Glyph="" Foreground="{StaticResource RalRedBrush}" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="AppVersionText" FontSize="14" TextWrapping="Wrap" />
+                                <TextBlock x:Name="CheckUpdatesText" Text="检查更新" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="2" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
+                    <!-- Update progress and the Update button, when a newer release is out -->
+                    <StackPanel x:Name="WidgetUpdatePanel" Padding="14,0,14,12" Spacing="8" Visibility="Collapsed">
+                        <ProgressBar x:Name="WidgetUpdateBar" Visibility="Collapsed" Minimum="0" Maximum="100" Height="6" Foreground="{StaticResource RalRedBrush}" />
+                        <TextBlock x:Name="WidgetUpdateText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" />
+                        <Button x:Name="UpdateWidgetButton" Style="{StaticResource AccentButton}" Visibility="Collapsed" HorizontalAlignment="Stretch" CornerRadius="8" Click="UpdateWidget_Click">
+                            <Button.Resources>
+                                <SolidColorBrush x:Key="ButtonBackground" Color="#E50007" />
+                                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF1A22" />
+                                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#B80006" />
+                                <SolidColorBrush x:Key="ButtonForeground" Color="White" />
+                                <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                                <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                            </Button.Resources>
+                        </Button>
+                    </StackPanel>
+                    <Border Style="{StaticResource RowLine}" />
+
+                    <!-- OptiScaler and the FSR 4 files: status lines, and the manual import fallback -->
+                    <StackPanel Padding="14,11" Spacing="4" Orientation="Horizontal">
+                        <FontIcon Style="{StaticResource RowIcon}" Glyph="" />
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="OptiText" FontSize="13" TextWrapping="Wrap" MaxWidth="340" />
+                            <TextBlock x:Name="Fsr4Text" FontSize="12" TextWrapping="Wrap" MaxWidth="340" Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Button x:Name="ImportButton" Style="{StaticResource QuietButton}" Content="手动导入文件" Visibility="Collapsed" Margin="14,0,14,12" Click="Import_Click" />
+                    <Border Style="{StaticResource RowLine}" />
+
+                    <Grid Padding="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Style="{StaticResource RowIcon}" Glyph="" />
+                        <TextBlock Grid.Column="1" Text="游戏内显示通知" FontSize="14" VerticalAlignment="Center" />
+                        <ToggleSwitch x:Name="NotifySwitch" Grid.Column="2" Style="{StaticResource RowSwitch}" Toggled="Notify_Toggled" AutomationProperties.Name="游戏内显示通知" />
+                    </Grid>
+                    <Border Style="{StaticResource RowLine}" />
+
+                    <Grid Padding="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Style="{StaticResource RowIcon}" Glyph="" />
+                        <TextBlock Grid.Column="1" Text="自动更新已装游戏" FontSize="14" VerticalAlignment="Center" />
+                        <ToggleSwitch x:Name="AutoUpdateSwitch" Grid.Column="2" Style="{StaticResource RowSwitch}" Toggled="AutoUpdate_Toggled" AutomationProperties.Name="自动更新已装游戏" />
+                    </Grid>
+                    <Border Style="{StaticResource RowLine}" />
+
+                    <Grid Padding="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Style="{StaticResource RowIcon}" Glyph="" />
+                        <TextBlock Grid.Column="1" Text="FPS / 分辨率叠加层" FontSize="14" VerticalAlignment="Center" />
+                        <ToggleSwitch x:Name="OverlaySwitch" Grid.Column="2" Style="{StaticResource RowSwitch}" Toggled="Overlay_Toggled" AutomationProperties.Name="FPS / 分辨率叠加层" />
+                    </Grid>
+                    <!-- Shown while the overlay is on: its size and corner -->
+                    <StackPanel x:Name="OverlayOptions" Padding="14,0,14,12" Visibility="Collapsed">
+                        <TextBlock Text="大小" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" />
+                        <Grid x:Name="OverlaySizeChips" ColumnSpacing="6" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Style="{StaticResource ChipButton}" Tag="small" Content="小" Click="OverlaySizeChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="medium" Content="中" Grid.Column="1" Click="OverlaySizeChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="large" Content="大" Grid.Column="2" Click="OverlaySizeChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="xlarge" Content="超大" Grid.Row="1" Click="OverlaySizeChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="huge" Content="巨大" Grid.Row="1" Grid.Column="1" Click="OverlaySizeChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="max" Content="最大" Grid.Row="1" Grid.Column="2" Click="OverlaySizeChip_Click" />
+                        </Grid>
+
+                        <TextBlock Text="位置" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,6" />
+                        <Grid x:Name="OverlayPositionChips" ColumnSpacing="6" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Style="{StaticResource ChipButton}" Tag="topleft" Content="左上" Click="OverlayPositionChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="topright" Content="右上" Grid.Column="1" Click="OverlayPositionChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="bottomleft" Content="左下" Grid.Row="1" Click="OverlayPositionChip_Click" />
+                            <Button Style="{StaticResource ChipButton}" Tag="bottomright" Content="右下" Grid.Row="1" Grid.Column="1" Click="OverlayPositionChip_Click" />
+                        </Grid>
+
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,10,0,0" Text="这些档位按屏幕比例缩放；重启游戏后生效。" />
+                    </StackPanel>
+                    <Border Style="{StaticResource RowLine}" />
+
+                    <!-- Support: one zip on the Desktop with logs and settings (user name removed), for sending to ROG Ally Life -->
+                    <Button x:Name="SupportReportButton" Style="{StaticResource RowButton}" Click="SupportReport_Click" CornerRadius="0,0,11,11">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Style="{StaticResource RowIcon}" Glyph="" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="SupportReportText" Text="生成支持报告" FontSize="14" />
+                                <TextBlock Text="把支持信息保存到桌面" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="2" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="NotifyNote" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="4,-6,4,0" Text="Windows 在全屏游戏时会收起通知。要在游戏里看到，请在 设置 &gt; 系统 &gt; 通知 &gt; 设置优先通知 里加入 OptiScaler。" />
+
+            <!-- Everything installed through the widget, removable without the game running -->
+            <StackPanel x:Name="InstalledPanel" Spacing="10" Visibility="Collapsed">
+                <!-- A heading-sized header, so it reads as something to open: tap it to show every installed game -->
+                <Button x:Name="InstalledToggle" Click="InstalledToggle_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="4,6" FocusVisualPrimaryBrush="{StaticResource RalRedBrush}" FocusVisualPrimaryThickness="3">
+                    <TextBlock x:Name="InstalledToggleText" Text="已安装的游戏" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold" />
+                </Button>
+                <!-- Shown when installed games are on an older OptiScaler build than the one downloaded -->
+                <Button x:Name="UpdateAllButton" Style="{StaticResource AccentButton}" Visibility="Collapsed" HorizontalAlignment="Stretch" CornerRadius="8" Click="UpdateAll_Click" />
+                <Border x:Name="InstalledListPanel" Style="{StaticResource Panel}" Visibility="Collapsed">
+                    <!-- IsTabStop off: the list itself took a D-pad stop with no highlight before the first row -->
+                    <ItemsControl x:Name="InstalledList" IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:InstalledRow">
+                                <!-- The whole row is one full-width button. The D-pad moves to whatever is most in line with
+                                     the current control, and a small icon at the right edge was skipped from the full-width
+                                     header above. Pressing a row asks before uninstalling. -->
+                                <Button Style="{StaticResource RowButton}" Padding="14,10" Tag="{x:Bind ExeDir}" Click="Remove_Click" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" AutomationProperties.Name="{x:Bind Name}">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Visibility="{x:Bind StatusVisibility}" Background="{x:Bind StatusBackground}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Status}" FontSize="11" Foreground="{x:Bind StatusForeground}" />
+                                        </Border>
+                                        <FontIcon Grid.Column="2" FontFamily="{StaticResource IconFont}" Glyph="" FontSize="15" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </StackPanel>
+
+            <Grid ColumnSpacing="8" Margin="4,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                <Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource QuietButton}" Background="#FF2D8B58" BorderBrush="#FF48A46B" BorderThickness="1" CornerRadius="10" Padding="14,8" Click="Refresh_Click" AutomationProperties.Name="刷新">
+                    <Button.Resources>
+                        <SolidColorBrush x:Key="ButtonBackground" Color="#FF2D8B58" />
+                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF3AA36C" />
+                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF236B44" />
+                        <SolidColorBrush x:Key="ButtonForeground" Color="White" />
+                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                    </Button.Resources>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="14" Foreground="White" />
+                        <TextBlock Text="刷新" Foreground="White" FontSize="14" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- Credits: the widget is a front end; OptiScaler does the work -->
+            <Border x:Name="CreditsBorder" Style="{StaticResource Panel}" Padding="14" Visibility="Collapsed">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="由 OptiScaler 提供支持" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Text="由 OptiScaler for Game Bar 安装并配置 OptiScaler —— 免费、开源的超分工具，作者 cdozdil 及 OptiScaler 贡献者（GPL-3.0）。所有超分工作都归他们。" />
+                    <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Text="FSR 4 由 AMD 提供。感谢 TheRazerMD 分享 FSR 4.1.2 Lite 驱动文件，感谢 OptiScaler 社区提供游戏卡片用的兼容列表，感谢 praydog 的 REFramework（Capcom RE Engine 游戏需要）。" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <HyperlinkButton Content="OptiScaler GitHub" FontSize="12" NavigateUri="https://github.com/optiscaler/OptiScaler" />
+                        <HyperlinkButton Content="支持 OptiScaler 开发者" FontSize="12" NavigateUri="https://github.com/sponsors/cdozdil" />
+                    </StackPanel>
+                    <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" Text="OptiScaler 是免费的。如果它帮你省了时间，也可以支持 ROG Ally Life。" />
+                    <HyperlinkButton Content="在 Ko-fi 支持 ROG Ally Life" FontSize="12" NavigateUri="https://ko-fi.com/rogallylife" />
+                </StackPanel>
+            </Border>
+
+            <!-- Clean uninstall: restore every game folder, then hand over to Windows to remove the widget -->
+            <Button x:Name="UninstallButton" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="{StaticResource LineBrush}" CornerRadius="8" Foreground="{StaticResource RalRedBrush}" Click="Uninstall_Click">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="14" />
+                    <TextBlock Text="卸载小组件" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
