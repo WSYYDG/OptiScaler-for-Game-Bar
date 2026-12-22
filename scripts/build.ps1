@@ -1,10 +1,9 @@
 <#
 .SYNOPSIS
-    Builds the FSR 4.1 Lite Game Bar widget into a signed, installable release zip.
+    Builds the OptiScaler for Game Bar widget into a signed, installable release zip.
 
-    You normally don't run this yourself: GitHub runs it when you push a version tag
-    (see .github/workflows/release.yml and the README). Run it locally only if you have
-    Visual Studio 2022 with the UWP workload and want to build on your own PC.
+    Releases are manual: this repo has no GitHub Actions tag-release workflow.
+    Run this locally with Visual Studio 2022 (UWP workload) and the signing certificate.
 
 .DESCRIPTION
     1. Publishes the full-trust helper (src\RalFsr.Host) into src\RalFsr.Widget\Host.
@@ -18,7 +17,7 @@
 param(
     [string]$Configuration = 'Release',
 
-    # Release version, e.g. 0.2.0 (GitHub passes the tag). Written into the package manifest.
+    # Release version, e.g. 1.1.95. Written into the package manifest.
     [string]$Version,
 
     # Fail instead of creating a certificate (optional, for reusing one certificate across releases).
@@ -132,6 +131,7 @@ if (Test-Path $deps) { Copy-Item (Join-Path $deps '*.appx') (Join-Path $release 
 Export-Certificate -Cert $cert -FilePath (Join-Path $release 'ROGAllyLife.cer') | Out-Null
 $installer = Join-Path $root 'src\Installer'
 Copy-Item (Join-Path $installer 'install.ps1') $release
+Copy-Item (Join-Path $installer 'install-safe.ps1') $release
 Copy-Item (Join-Path $installer 'Install.cmd.template') (Join-Path $release 'Install.cmd')
 
 $zip = Join-Path $dist 'FSR4Lite_x64.zip'

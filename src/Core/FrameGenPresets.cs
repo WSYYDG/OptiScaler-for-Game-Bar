@@ -62,6 +62,12 @@ public static class FrameGenPresets
     private static Dictionary<string, FrameGenPreset>? _presets;
     private static HashSet<string>? _hudFixIncompatible;
 
+    /// <summary>Drops the process-wide cache. Only for tests that temporarily swap the cache file.</summary>
+    internal static void ResetForTests()
+    {
+        lock (Gate) { _presets = null; _hudFixIncompatible = null; }
+    }
+
     private sealed class PresetFile
     {
         /// <summary>Raised with every change to the list. The saved online copy and the built-in copy: the higher wins.</summary>
@@ -125,27 +131,43 @@ public static class FrameGenPresets
         var builtIn = Parse(BuiltIn());
         var file = saved is not null && (builtIn is null || saved.Version >= builtIn.Version) ? saved : builtIn ?? new PresetFile();
 
-        _presets = new Dictionary<string, FrameGenPreset>();
+        var presets = new Dictionary<string, FrameGenPreset>();
         foreach (var preset in file.Games)
             foreach (var name in preset.Aliases.Prepend(preset.Name))
             {
-                _presets.TryAdd(CompatList.Key(name), preset);
-                _presets.TryAdd(CompatList.BaseKey(name), preset);
+                presets.TryAdd(CompatList.Key(name), preset);
+                presets.TryAdd(CompatList.BaseKey(name), preset);
             }
 
         var wiki = ReadCached(HudFixCache) is { } md ? ParseWikiList(md) : new List<string>();
-        _hudFixIncompatible = new HashSet<string>();
+        var hudFixIncompatible = new HashSet<string>();
         foreach (var name in (wiki.Count > 0 ? wiki : file.HudFixIncompatible))
         {
-            _hudFixIncompatible.Add(CompatList.Key(name));
-            _hudFixIncompatible.Add(CompatList.BaseKey(name));
+            hudFixIncompatible.Add(CompatList.Key(name));
+            hudFixIncompatible.Add(CompatList.BaseKey(name));
         }
+        _presets = presets;
+        _hudFixIncompatible = hudFixIncompatible;
     }
 
     private static PresetFile? Parse(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        try { return JsonSerializer.Deserialize<PresetFile>(text, Json); }
+        try
+        {
+            var file = JsonSerializer.Deserialize<PresetFile>(text, Json);
+            if (file?.Games is null || file.HudFixIncompatible is null) return null;
+            foreach (var game in file.Games)
+            {
+                if (game is null || string.IsNullOrWhiteSpace(game.Name) || game.Aliases is null ||
+                    game.Aliases.Any(string.IsNullOrWhiteSpace)) return null;
+                game.Output = string.IsNullOrWhiteSpace(game.Output) ? FrameGen.DefaultOutput : game.Output;
+                game.Note ??= "";
+                game.Source ??= "";
+            }
+            file.HudFixIncompatible = file.HudFixIncompatible.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            return file;
+        }
         catch (Exception ex) { Log.Warn($"Frame generation presets unreadable: {ex.Message}"); return null; }
     }
 

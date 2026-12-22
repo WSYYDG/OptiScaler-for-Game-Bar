@@ -240,24 +240,11 @@ public static class Installer
         // Files OptiScaler writes while running.
         DeleteFile(Path.Combine(exeDir, "OptiScaler.log"));
 
-        // Files and folders REFramework creates while running (config, log, its reframework folder), unless the game
-        // already had them before OptiScaler added REFramework.
-        if (manifest.REFrameworkVersion.Length > 0)
-        {
-            foreach (var path in REFrameworkArtifacts(exeDir))
-            {
-                if (manifest.REFrameworkPreexisting.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
-                    else DeleteFile(path);
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn($"Couldn't remove REFramework file {path}: {ex.Message}");
-                }
-            }
-        }
+        // REFramework writes its config, logs and a reframework folder (where players also put their own mods) after
+        // installation. Don't delete that runtime data here: it can contain the player's files. Only the dinput8.dll
+        // we installed is removed above via CreatedFiles; the game's next run starts without REFramework.
+        if (manifest.REFrameworkVersion.Length > 0 && REFrameworkArtifacts(exeDir).Any())
+            Log.Info($"Kept REFramework runtime files in {exeDir} after uninstall");
 
         // OptiPatcher's plugins folder, when OptiScaler made it and nothing else is in it (its .asi went with
         // CreatedFiles above). A plugins folder with the player's own files stays.
@@ -290,36 +277,84 @@ public static class Installer
     }
 
     /// <summary>
-    /// Copies newly imported FSR 4 files over the ones in an installed game. Only touches files this app created.
+    /// Copies newly imported FSR 4 files over the ones in a Lite install. Files the app does not own are backed up
+    /// first; the manifest/ini/file changes roll back together if a later file cannot be written.
     /// Returns false if the game has the files locked (it's running).
     /// </summary>
     public static bool RefreshFsr4(string exeDir, Fsr4Set fsr4)
     {
         var manifest = InstallManifest.TryLoad(exeDir);
         if (manifest is null) return true;
+        // Standard installs keep the package exactly as it came. They never own FSR 4 driver files, even if the
+        // user later imports them for a Lite game on the same PC.
+        if (!manifest.InstallMode.Equals("lite", StringComparison.OrdinalIgnoreCase)) return true;
+
+        var manifestBefore = File.ReadAllBytes(InstallManifest.PathFor(exeDir));
+        var ini = Path.Combine(exeDir, "OptiScaler.ini");
+        var iniBefore = File.Exists(ini) ? File.ReadAllBytes(ini) : null;
+        var originals = new List<(string Path, byte[]? Before)>();
         try
         {
             foreach (var (file, name) in new[] { (fsr4.Dx12, InstallConfig.Dx12Fsr4File), (fsr4.Vulkan, InstallConfig.VulkanFsr4File) })
             {
                 if (file is null) continue;
                 var rel = Path.Combine(InstallConfig.OptiSubfolder, name);
-                Directory.CreateDirectory(Path.Combine(exeDir, InstallConfig.OptiSubfolder));
-                if (!File.Exists(Path.Combine(exeDir, rel))) RecordNewFile(exeDir, rel, manifest);
-                File.Copy(file.Path, Path.Combine(exeDir, rel), overwrite: true);
+                var target = Path.Combine(exeDir, rel);
+                originals.Add((target, File.Exists(target) ? File.ReadAllBytes(target) : null));
+                // PlaceFile backs up a same-named file the app does not own before replacing it.
+                PlaceFile(file.Path, exeDir, rel, manifest);
             }
             // A newly imported Vulkan file switches Vulkan games to the native path.
-            var ini = Path.Combine(exeDir, "OptiScaler.ini");
             if (File.Exists(ini)) IniFile.SetValues(ini, new[] { InstallConfig.VulkanUpscaler(fsr4.Vulkan is not null) });
 
             manifest.Fsr4Version = fsr4.VersionLabel;
             manifest.Save(exeDir);
             return true;
         }
-        catch (IOException ex)
+        catch (Exception ex)
         {
+            foreach (var (path, before) in originals.AsEnumerable().Reverse())
+            {
+                try { if (before is null) { if (File.Exists(path)) File.Delete(path); } else File.WriteAllBytes(path, before); }
+                catch (Exception restoreEx) { Log.Error($"Couldn't roll back FSR 4 file {path}", restoreEx); }
+            }
+            try
+            {
+                if (iniBefore is not null) File.WriteAllBytes(ini, iniBefore);
+                else if (File.Exists(ini)) File.Delete(ini);
+                File.WriteAllBytes(InstallManifest.PathFor(exeDir), manifestBefore);
+            }
+            catch (Exception restoreEx) { Log.Error($"Couldn't roll back FSR 4 refresh in {exeDir}", restoreEx); }
             Log.Warn($"FSR 4 refresh skipped for {exeDir}: {ex.Message}");
-            return false;
+            if (ex is IOException) return false;
+            throw;
         }
+    }
+
+    /// <summary>
+    /// Cleans up a standard install that 1.1.89's FSR 4 import had copied driver files into (RefreshFsr4 did not
+    /// check InstallMode). Only deletes copies the app recorded in CreatedFiles, so a player's own file is left alone.
+    /// Fsr4Version is the marker set by that bad refresh; a standard install without it is left untouched.
+    /// </summary>
+    public static bool RemoveLeakedFsr4FromStandard(string exeDir)
+    {
+        var manifest = InstallManifest.TryLoad(exeDir);
+        if (manifest is null ||
+            manifest.InstallMode.Equals("lite", StringComparison.OrdinalIgnoreCase) ||
+            manifest.Fsr4Version.Length == 0) return false;
+
+        foreach (var name in new[] { InstallConfig.Dx12Fsr4File, InstallConfig.VulkanFsr4File })
+        {
+            var rel = Path.Combine(InstallConfig.OptiSubfolder, name);
+            var tracked = manifest.CreatedFiles.FirstOrDefault(f => f.Equals(rel, StringComparison.OrdinalIgnoreCase));
+            if (tracked is null) continue;
+            var path = InstallManifest.ResolveUnder(exeDir, tracked);
+            if (File.Exists(path)) File.Delete(path);
+            manifest.CreatedFiles.Remove(tracked);
+        }
+        manifest.Fsr4Version = "";
+        manifest.Save(exeDir);
+        return true;
     }
 
     /// <summary>Changes only the overlay keys in an installed game's ini.</summary>
@@ -399,7 +434,8 @@ public static class Installer
         var fg = manifest.FrameGen;
         var wantEngineIni = fg.Enabled && fg.Input == FrameGen.OptiFg && unrealWithDlss;
         if (wantEngineIni) FrameGen.ApplyEngineIni(exeDir, fg);
-        else if (!fg.Enabled || fg.Input != FrameGen.OptiFg) FrameGen.UndoEngineIni(fg);
+        else if (!FrameGen.UndoEngineIni(fg))
+            throw new IOException("Engine.ini 仍被占用，无法撤销帧生成修正。请关闭游戏后再试。");
         manifest.Save(exeDir);
 
         var ini = Path.Combine(exeDir, "OptiScaler.ini");
@@ -410,7 +446,8 @@ public static class Installer
     public static void TurnOffFrameGen(string exeDir, InstallManifest manifest)
     {
         manifest.FrameGen.Enabled = false;
-        FrameGen.UndoEngineIni(manifest.FrameGen);
+        if (!FrameGen.UndoEngineIni(manifest.FrameGen))
+            throw new IOException("Engine.ini 仍被占用，无法撤销帧生成修正。请关闭游戏后再试。");
         var ini = Path.Combine(exeDir, "OptiScaler.ini");
         if (File.Exists(ini)) IniFile.SetValues(ini, FrameGen.IniValues(manifest.FrameGen));
     }
@@ -432,6 +469,8 @@ public static class Installer
     public static string? SwitchProxy(string exeDir, bool automatic = false)
     {
         var manifest = InstallManifest.TryLoad(exeDir) ?? throw new InvalidOperationException("这里没装 OptiScaler。");
+        var manifestPath = InstallManifest.PathFor(exeDir);
+        var manifestBefore = File.ReadAllBytes(manifestPath);
         if (!manifest.TriedLoaders.Contains(manifest.ProxyName, StringComparer.OrdinalIgnoreCase))
             manifest.TriedLoaders.Add(manifest.ProxyName);
 
@@ -456,13 +495,26 @@ public static class Installer
         }
 
         var from = Path.Combine(exeDir, manifest.ProxyName);
-        if (File.Exists(from)) File.Move(from, Path.Combine(exeDir, next));
+        if (!File.Exists(from))
+            throw new InvalidOperationException("当前 OptiScaler 加载文件不见了：" + manifest.ProxyName);
+        var to = Path.Combine(exeDir, next);
+        File.Move(from, to);
 
         var index = manifest.CreatedFiles.FindIndex(f => f.Equals(manifest.ProxyName, StringComparison.OrdinalIgnoreCase));
         if (index >= 0) manifest.CreatedFiles[index] = next; else manifest.CreatedFiles.Add(next);
         manifest.ProxyName = next;
         manifest.InstalledAt = DateTime.Now; // the next launch counts as "after the change"
-        manifest.Save(exeDir);
+        try
+        {
+            manifest.Save(exeDir);
+        }
+        catch
+        {
+            try { if (File.Exists(to) && !File.Exists(from)) File.Move(to, from); }
+            catch (Exception ex) { Log.Error($"Couldn't move {to} back to {from}", ex); }
+            try { File.WriteAllBytes(manifestPath, manifestBefore); } catch (Exception ex) { Log.Error("Couldn't restore manifest after loader switch", ex); }
+            throw;
+        }
         Log.Info($"Switched OptiScaler loader in {exeDir} to {next} ({(automatic ? "automatic" : "button")}, " +
                  $"ignored: {string.Join(", ", manifest.TriedLoaders)})");
         return next;
@@ -473,6 +525,8 @@ public static class Installer
     public static string SetProxy(string exeDir, string loader)
     {
         var manifest = InstallManifest.TryLoad(exeDir) ?? throw new InvalidOperationException("这里没装 OptiScaler。");
+        var manifestPath = InstallManifest.PathFor(exeDir);
+        var manifestBefore = File.ReadAllBytes(manifestPath);
         var wanted = InstallConfig.ProxyNames.FirstOrDefault(n => n.Equals(loader, StringComparison.OrdinalIgnoreCase))
                      ?? throw new InvalidOperationException("OptiScaler 不支持这个注入方式名。");
         if (wanted.Equals(manifest.ProxyName, StringComparison.OrdinalIgnoreCase)) return wanted;
@@ -489,7 +543,17 @@ public static class Installer
         if (index >= 0) manifest.CreatedFiles[index] = wanted; else manifest.CreatedFiles.Add(wanted);
         manifest.ProxyName = wanted;
         manifest.InstalledAt = DateTime.Now;
-        manifest.Save(exeDir);
+        try
+        {
+            manifest.Save(exeDir);
+        }
+        catch
+        {
+            try { if (File.Exists(target) && !File.Exists(current)) File.Move(target, current); }
+            catch (Exception ex) { Log.Error($"Couldn't move {target} back to {current}", ex); }
+            try { File.WriteAllBytes(manifestPath, manifestBefore); } catch (Exception ex) { Log.Error("Couldn't restore manifest after loader change", ex); }
+            throw;
+        }
         Log.Info($"Set OptiScaler loader in {exeDir} to {wanted} (manual)");
         return wanted;
     }
@@ -515,7 +579,7 @@ public static class Installer
     /// backed up first, exactly like a fresh install, so Uninstall still restores the folder byte for byte.
     /// The game must not be running. Returns false when it was already on this build.
     /// </summary>
-    public static bool UpdateOpti(string exeDir, OptiPackage opti)
+    public static bool UpdateOpti(string exeDir, OptiPackage opti, bool allowOptiPatcher = true)
     {
         var manifest = InstallManifest.TryLoad(exeDir) ?? throw new InvalidOperationException("这里没装 OptiScaler。");
         if (manifest.OptiBuild.Equals(opti.Build, StringComparison.OrdinalIgnoreCase)) return false;
@@ -589,7 +653,9 @@ public static class Installer
             manifest.OptiBuild = opti.Build;
             manifest.Save(exeDir);
             Log.Info($"Updated OptiScaler in {exeDir}: {previous} -> {opti.Build}");
-            if (manifest.OptiPatcherWanted)
+            if (manifest.OptiPatcherWanted && allowOptiPatcher &&
+                !string.Equals((AppSettings.Load().PresetOptiPatcher ?? "auto").Trim(), "off",
+                    StringComparison.OrdinalIgnoreCase))
             {
                 var op = OptiPatcherSource.FindLocal(opti.Dir);
                 if (op is not null)

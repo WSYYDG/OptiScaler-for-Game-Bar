@@ -46,9 +46,10 @@ public static class LoadedModules
         public bool AtFullResolution => HasResolution && RenderWidth >= DisplayWidth;
     }
 
-    public static Status Check(int processId, string exeDir, InstallManifest manifest)
+    public static Status Check(int processId, string exeDir, InstallManifest manifest,
+        IReadOnlyCollection<string>? preloadedModules = null, string? preloadedLog = null)
     {
-        var modules = List(processId);
+        var modules = preloadedModules ?? List(processId);
         if (modules.Count == 0) return new Status(Stage.None, "");
 
         // Match by file name, not by full path. Xbox app / Game Pass games can report the same folder under
@@ -63,7 +64,7 @@ public static class LoadedModules
             return new Status(startedAfterInstall ? Stage.NotLoaded : Stage.NeedsRestart, "");
         }
 
-        var log = ReadOptiLog(exeDir);
+        var log = preloadedLog ?? ReadOptiLog(exeDir);
         var res = ParseResolution(log);
         var vulkanGame = RendersWithVulkan(log);
 
@@ -208,7 +209,7 @@ public static class LoadedModules
         log.Contains("NVSDK_NGX_VULKAN_", StringComparison.Ordinal) ||
         log.Contains("_Vk::CreateSwapchain", StringComparison.Ordinal);
 
-    private static string ReadOptiLog(string exeDir)
+    public static string ReadOptiLog(string exeDir)
     {
         var path = Path.Combine(exeDir, "OptiScaler.log");
         try
@@ -235,9 +236,17 @@ public static class LoadedModules
     /// </param>
     public static string? GraphicsApi(int processId, string? exeDir = null)
     {
-        var names = List(processId).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var modules = List(processId);
+        var log = exeDir is null ? null : ReadOptiLog(exeDir);
+        return GraphicsApi(modules, log);
+    }
+
+    /// <summary>The same answer from a module snapshot and OptiScaler.log already read for this State refresh.</summary>
+    public static string? GraphicsApi(IReadOnlyCollection<string> modules, string? optiLog)
+    {
+        var names = modules.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (names.Count == 0) return null;
-        if (names.Contains("vulkan-1.dll") && exeDir is not null && RendersWithVulkan(ReadOptiLog(exeDir))) return "Vulkan";
+        if (names.Contains("vulkan-1.dll") && optiLog is not null && RendersWithVulkan(optiLog)) return "Vulkan";
         if (names.Contains("d3d12.dll")) return "DX12";
         if (names.Contains("vulkan-1.dll")) return "Vulkan";
         if (names.Contains("d3d11.dll")) return "DX11";

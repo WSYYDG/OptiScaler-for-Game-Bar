@@ -184,6 +184,23 @@ public class OptiPatcherInstallTests : TempFolderTest
     }
 
     [Fact]
+    public void An_update_with_OptiPatcher_disallowed_does_not_add_it_for_an_nvidia_pc()
+    {
+        SetUpGame();
+        var m = InstallManifest.TryLoad(_game)!;
+        m.OptiPatcherWanted = true;
+        m.Save(_game);
+        var package = Path.Combine(Root, "OptiScaler_new_for_nvidia");
+        Directory.CreateDirectory(Path.Combine(package, "OptiScaler"));
+        File.WriteAllText(Path.Combine(package, "OptiScaler.dll"), "new opti");
+        File.WriteAllText(Path.Combine(package, "OptiScaler.ini"), "[Plugins]\nLoadAsiPlugins=auto\n");
+        File.Copy(_v42.AsiPath, Path.Combine(package, "OptiScaler", "OptiPatcher.asi"), overwrite: true);
+
+        Assert.True(Installer.UpdateOpti(_game, new OptiPackage("new-for-nvidia", package), allowOptiPatcher: false));
+        Assert.False(File.Exists(Placed));
+    }
+
+    [Fact]
     public void Not_for_a_game_that_isnt_set_up()
     {
         Directory.CreateDirectory(_game);

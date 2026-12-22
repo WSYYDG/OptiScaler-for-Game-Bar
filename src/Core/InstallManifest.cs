@@ -34,6 +34,11 @@ public sealed class InstallManifest
     /// <summary>When set ("standard" or "lite"), the watcher uninstalls and reinstalls this game after it closes. "" = no pending reinstall.</summary>
     public string PendingReinstallMode { get; set; } = "";
     public string PendingReinstallBuild { get; set; } = "";
+    /// <summary>Graphics API seen when the pending reinstall was queued ("" = unknown). Used for the FSR 2 inputs
+    /// that a normal Lite install would have set after the game had closed.</summary>
+    public string PendingReinstallApi { get; set; } = "";
+    /// <summary>OptiScaler build for the same-mode update requested while the game was running. "" = none.</summary>
+    public string PendingUpdateBuild { get; set; } = "";
 
     /// <summary>The game window's height in pixels when last seen (0 = not seen yet). The overlay is sized from it.</summary>
     public int ScreenHeight { get; set; }
@@ -124,6 +129,17 @@ public sealed class InstallManifest
                 !string.Equals(Path.GetFullPath(FrameGen.EngineIniPath), Path.GetFullPath(expected),
                     StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Engine.ini path is outside this game's expected config folder.");
+            if (FrameGen.EngineIniCreatedDir.Length > 0)
+            {
+                var local = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
+                    .TrimEnd(Path.DirectorySeparatorChar);
+                var created = Path.GetFullPath(FrameGen.EngineIniCreatedDir).TrimEnd(Path.DirectorySeparatorChar);
+                var iniDir = Path.GetDirectoryName(Path.GetFullPath(FrameGen.EngineIniPath))!;
+                if (!created.StartsWith(local + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                    !(iniDir.Equals(created, StringComparison.OrdinalIgnoreCase) ||
+                      iniDir.StartsWith(created + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("Engine.ini created folder is outside this game's config folder.");
+            }
         }
     }
 

@@ -2,6 +2,49 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.95 — 最终审查收尾
+
+- 正确性：立即更新/重装成功后会清掉旧的 pending，避免 watcher 把刚升到的版本改回排队版本；自动更新关闭时，REFramework 下载失败也可在下次打开小组件时补装，并修正 Insert 菜单快捷键；Vulkan 游戏排队时不再把图形 API 记成 DX12；`Reinstall` 恢复手动版后重新接管的分支补回标准诊断日志/Lite 收尾
+- 稳定：接管/重装成功但收尾写 ini 失败时不再报“失败”并漏登记；pending update 读 manifest 短暂失败时不再拿旧对象写回旧 build；`RenderUnavailable` 清空 loader 选项后会重置缓存
+- 安全/边界：`install-safe.ps1` 连 `%TEMP%` 路径里的单引号也处理；顶层（无 section）的用户 INI 键不再被挪进最后一个 section
+- 测试：重置 `FrameGenPresets` 静态缓存、增加顶层 INI 与 FSR4 回滚测试；124/124 通过
+
+## 1.1.94 — 安装依赖失败不再假装「已经装好了」
+
+- `install.ps1` 的依赖安装只把「当前用户已有同版本或更高版本」当成功；包损坏、没权限、磁盘满等失败会打印实际错误并终止，而不是一律写 `(already present)`
+- 自更新固定的 `install.ps1` SHA-256 随更新为新值；**1.1.85–1.1.93 的旧端仍只认旧哈希，首次升级需要手动运行一次新 zip 里的 `Install.cmd`**，之后自动更新恢复
+- 121/121 单测通过（新增安装脚本哈希对自更新固定的回归）
+
+## 1.1.93 — 清掉 1.1.92 的后置项
+
+- pending 重装/接管补回正常 Lite 安装的收尾：标准模式打开诊断日志；Lite 模式补 REFramework（缓存包）和 FSR 2 输入（记录 pending 时的图形 API）；立即接管也走同一套收尾
+- State 刷新每轮只取一次模块快照和一次 OptiScaler.log，`Check`、`GraphicsApi`、帧生成状态改用这份快照（原来每 2 秒重复读最多 2 MB 日志和多次枚举模块）
+- 删除从未下发的 `autoFix` 死字段和 `AutoFixBanner` 死 UI
+- 120/120 单测通过（新增 Graphics API 快照测试与接线断言）；NVIDIA 路径仍**尚无 N 卡实机验证**
+
+## 1.1.92 — 1.1.91 全项目审查后的修复
+
+- 正确性：OptiScaler.ini 三路合并保留玩家新增的键和自定义段；重装/接管的 pending 路径补回 NVIDIA 门槛与不支持的显卡拦截；单游戏“更新”在游戏运行时改为关游戏后自动更新；状态刷新不再因只读 ini 整份失败
+- 数据安全：卸载不再递归删除 REFramework 目录或配置（保留玩家 mod）；InstallRegistry 的 Add/Remove 不再把暂时读不到 manifest 的游戏永久丢掉；Lite 的 FSR4 刷新改为有备份、失败回滚；卸载/代理切换等保存失败会回滚；删除外部 manifest 路径前先校验 `EngineIniCreatedDir`
+- 安全：自更新网络失败不再说“已是最新”；`pending.txt` 只能指向 UpdateRoot 下的 GUID 目录；自更新下载/解压有大小上限；OptiScaler 自动下载要求 GitHub 的 SHA-256 digest
+- 界面：连接/deferral 竞态、状态失败残留旧按钮、state 响应序号回查、安装模式默认值跟随已装游戏、反作弊确认默认键、忙碌时漏禁的按钮等已修
+- 安装：新增 install-safe.ps1，解压目录含单引号时转到无引号临时目录再运行；固定的 install.ps1 未改（自更新哈希仍为 843cf8…）
+- 118/118 单测通过；NVIDIA 路径仍**尚无 N 卡实机验证**
+
+## 1.1.91 — 清理 1.1.89 留下的标准模式 FSR4 文件
+
+- 修：1.1.90 只阻止以后把 FSR 4 文件刷进标准安装；1.1.89 已经写进去的仍残留。现在打开小组件时，对没在运行的标准安装，会删除应用记录过的 `OptiScaler\amdxcffx64.dll` / `amdvkffx64.dll` 并清掉 `Fsr4Version`；没有登记在 `CreatedFiles` 的用户文件不删。
+- 补：入口接线测试锁定 HostService 的 4 个 Lite 入口、GameWatcher 的 2 个 pending 路径都走同一个 NVIDIA 优先判定；状态刷新还会执行旧污染清理。
+- README 写清两种安装模式：普通 OptiScaler 不写 FSR 4 文件；只有 FSR 4.1.2 Lite 使用它们。
+- 109/109 单测通过。
+
+## 1.1.90 — 修 NVIDIA 标准模式的漏口
+
+- 修：`RefreshFsr4` 只刷新 `lite` 安装；标准模式（含 NVIDIA）再导入 FSR 4 文件时，不再往游戏目录写 `amdxcffx64.dll` / `amdvkffx64.dll`，也不改 `VulkanUpscaler`
+- 修：NVIDIA 上强制请求 Lite 且没导入 FSR 4 时，先提示用「标准模式」安装，不再先引导导入 AMD 专用文件；安装、接管、更新、重装四个入口以及关游戏后的待重装/待接管共用同一判断
+- 新增 4 条回归单测（standard 的 FSR4 刷新不动、lite 仍更新、NVIDIA Lite 提示顺序、AMD 门槛）；104/104 通过
+- NVIDIA 路径仍**尚无 N 卡实机验证**；1.1.88–1.1.89 的兼容性说明不变
+
 ## 1.1.89 — 混合显卡优先 NVIDIA；标注未实机验证
 
 - `DeviceCheck.Detect` 遇到 AMD 核显 + NVIDIA 独显时优先选 NVIDIA（游戏通常渲染在独显上），避免误判为 AMD 后开放 FSR4 Lite

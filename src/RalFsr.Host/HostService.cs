@@ -202,6 +202,8 @@ public sealed class HostService
                     Installer.ApplyWatermark(dir, _settings.ShowFsr4Watermark);
                     if (InstallManifest.TryLoad(dir) is InstallManifest { InstallMode: "standard" })
                         Installer.EnableDiagnosticLog(dir);
+                    if (InstallManifest.TryLoad(dir) is { InstallMode: "lite", REFrameworkVersion.Length: 0 })
+                        RefreshREFramework(dir); // retry a failed REFramework download when auto-update is off
                     // Before 1.1.33 the widget forced Quality (1.5x) on games it saw at full resolution. The game's own
                     // setting does that job (after a resolution change, in Forza Horizon 6), so those go back to it once.
                     if (InstallManifest.TryLoad(dir) is { AutoFixedNativeAA: true } fixedManifest)
@@ -223,6 +225,24 @@ public sealed class HostService
                 {
                     Log.Warn($"Couldn't re-apply settings in {dir}: {ex.Message}");
                 }
+            }
+        }
+        // 1.1.89 could copy FSR 4 driver files into a standard install via a later import. Standard installs never
+        // own those files: remove the copies the app recorded, once the game is not holding them open.
+        foreach (var dir in InstallRegistry.Load())
+        {
+            if (ForegroundGame.AnyRunningFrom(dir, running.Value)) continue;
+            try
+            {
+                if (Installer.RemoveLeakedFsr4FromStandard(dir))
+                {
+                    Log.Info($"Removed FSR 4 files that 1.1.89 had copied into the standard install: {dir}");
+                    Forget(dir);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Could not clean FSR 4 files from the standard install {dir}: {ex.Message}");
             }
         }
         // Games set to uninstall when they close, in case the watcher wasn't running when they did.
@@ -325,25 +345,37 @@ public sealed class HostService
             _seenPid[exeDir] = window.ProcessId;
         }
 
+        // Read the module list and the 2 MB log once for this State refresh; live status, the graphics API and the
+        // frame-generation status all use the same snapshot instead of re-reading each every 2 seconds.
+        var modules = LoadedModules.List(window.ProcessId);
+        var logText = LoadedModules.ReadOptiLog(exeDir);
         var live = scan.Manifest is not null
-            ? LoadedModules.Check(window.ProcessId, exeDir, scan.Manifest)
+            ? LoadedModules.Check(window.ProcessId, exeDir, scan.Manifest, modules, logText)
             : new LoadedModules.Status(LoadedModules.Stage.None, "");
 
         // Auto-fix: a game on "Game decides" that's rendering at full resolution isn't upscaling at all (Forza
         // Horizon 6 stays on Native AA whatever its preset says). Switch it to Quality once; an explicit picker
         // choice, including Native AA, is never overridden.
         var manifest = InstallManifest.TryLoad(exeDir);
-        if (manifest?.InstallMode == "standard") Installer.EnableDiagnosticLog(exeDir);
+        if (manifest?.InstallMode == "standard")
+        {
+            try { Installer.EnableDiagnosticLog(exeDir); }
+            catch (Exception ex) { Log.Warn($"Couldn't enable the diagnostic log in {exeDir}: {ex.Message}"); }
+        }
 
         // The game's window height sizes its overlay. Remember it, and re-size the overlay when it changes (a new
         // resolution, or the handheld docked to a TV), ready for the next launch.
         if (manifest is not null && window.ClientHeight >= 360 && Math.Abs(window.ClientHeight - manifest.ScreenHeight) > 8)
         {
-            manifest.ScreenHeight = window.ClientHeight;
-            manifest.Save(exeDir);
-            Installer.ApplyOverlay(exeDir, _settings.ShowResolutionOverlay, OverlayLookFor(exeDir), _settings.OverlayPosition);
-            Forget(exeDir);
-            Log.Info($"{manifest.GameName} draws at {window.ClientHeight} px tall; overlay sized for it");
+            try
+            {
+                manifest.ScreenHeight = window.ClientHeight;
+                manifest.Save(exeDir);
+                Installer.ApplyOverlay(exeDir, _settings.ShowResolutionOverlay, OverlayLookFor(exeDir), _settings.OverlayPosition);
+                Forget(exeDir);
+                Log.Info($"{manifest.GameName} draws at {window.ClientHeight} px tall; overlay sized for it");
+            }
+            catch (Exception ex) { Log.Warn($"Couldn't resize the overlay in {exeDir}: {ex.Message}"); }
         }
         // The game is rendering at full resolution even though OptiScaler is running. Often the game simply hasn't
         // applied its upscaler preset yet: Forza Horizon 6 keeps the full-size upscaler it created at startup until its
@@ -356,18 +388,22 @@ public sealed class HostService
         var compat = CompatList.Find(scan.Game.Name, scan.ExeName);
         // Frame generation is for DirectX 12 games. Vulkan games load d3d12.dll once OptiScaler runs, which let
         // Enshrouded through before 1.1.30; there OptiFG made the game load AMD's own FSR 4 file, without the Lite model.
-        var api = LoadedModules.GraphicsApi(window.ProcessId, exeDir);
+        var api = LoadedModules.GraphicsApi(modules, logText);
         if (api == "Vulkan" && manifest is { FrameGen.Enabled: true })
         {
-            Installer.TurnOffFrameGen(exeDir, manifest);
-            manifest.Save(exeDir);
-            Forget(exeDir);
-            Log.Info($"Frame generation turned off in {scan.Game.Name}: Vulkan game");
-            Toasts.Show($"已关闭 {scan.Game.Name} 的帧生成",
-                "帧生成是给 DirectX 12 游戏用的，这个 Vulkan 游戏开着它会让 OptiScaler 加载不了。请重启游戏。");
+            try
+            {
+                Installer.TurnOffFrameGen(exeDir, manifest);
+                manifest.Save(exeDir);
+                Forget(exeDir);
+                Log.Info($"Frame generation turned off in {scan.Game.Name}: Vulkan game");
+                Toasts.Show($"已关闭 {scan.Game.Name} 的帧生成",
+                    "帧生成是给 DirectX 12 游戏用的，这个 Vulkan 游戏开着它会让 OptiScaler 加载不了。请重启游戏。");
+            }
+            catch (Exception ex) { Log.Warn($"Couldn't turn off frame generation in {exeDir} for Vulkan: {ex.Message}"); }
         }
         var frameGen = api == "DX12" && manifest is not null
-            ? FrameGenJson(scan, manifest, window.ProcessId, exeDir, live)
+            ? FrameGenJson(scan, manifest, window.ProcessId, live, logText)
             : null;
         var nothingToUpgrade = GameScan.NothingToUpgrade(scan.State, CompatList.IsLoaded, compat is not null, api);
         var notWorking = GameRules.NotWorking(scan.ExeName, installed: scan.State == GameState.Installed);
@@ -385,11 +421,14 @@ public sealed class HostService
         }).ToList();
 
         var pendingReinstall = manifest?.PendingReinstallMode ?? "";
+        var pendingUpdate = manifest?.PendingUpdateBuild ?? "";
         var pendingTakeover = scan.State == GameState.ManualOptiScaler ? ManualTakeoverRequest.Find(exeDir) : null;
         var stateText = notWorking ?? (nothingToUpgrade ? GameScan.NothingToUpgradeText : StateText(scan) + REFrameworkText(scan, compat) + OptiPatcherText(scan, compat) + GameRules.TipFor(scan.ExeName));
         if (pendingReinstall.Length > 0)
             stateText += $" 关闭 {scan.Game.Name} 后，小组件会自动按「" +
                          $"{(pendingReinstall == "standard" ? "标准模式" : "FSR 4.1.2 Lite")}」模式重装 OptiScaler。";
+        if (pendingUpdate.Length > 0)
+            stateText += $" 关闭 {scan.Game.Name} 后，小组件会自动更新 OptiScaler 到 {OptiPackage.Label(pendingUpdate)}。";
         if (pendingTakeover is not null)
             stateText += $" 关闭 {scan.Game.Name} 后，小组件会自动以「" +
                          $"{(pendingTakeover.Mode == "standard" ? "标准模式" : "FSR 4.1.2 Lite")}」模式接管手动 OptiScaler。";
@@ -456,14 +495,14 @@ public sealed class HostService
     /// The Experimental frame generation section: only for DirectX 12 games with OptiScaler installed (games with
     /// anti-cheat never get an install). Null hides the section.
     /// </summary>
-    private static object? FrameGenJson(GameScan scan, InstallManifest? manifest, int pid, string exeDir, LoadedModules.Status live)
+    private static object? FrameGenJson(GameScan scan, InstallManifest? manifest, int pid, LoadedModules.Status live, string logText)
     {
         if (manifest is null) return null;
         var fg = manifest.FrameGen;
         var preset = FrameGenPresets.Find(scan.Game.Name);
         var input = fg.Input.Length > 0 ? fg.Input : preset?.InputFor(scan.Game.Source) ?? scan.FrameGen.Input;
         var running = fg.Enabled && live.Stage is LoadedModules.Stage.Active or LoadedModules.Stage.WaitingForFsr
-            ? LoadedModules.FrameGenOutput(exeDir)
+            ? FrameGen.ActiveOutput(logText)
             : "";
         return new
         {
@@ -1020,8 +1059,7 @@ public sealed class HostService
         if (!_device.CanInstall) return Fail(_device.Message);
         if (_opti is null) return Fail("还没选 OptiScaler 版本。请先把完整包放进版本库并选一个。");
         var fsr4 = Fsr4Library.Load();
-        if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
-        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
+        if (!standard && DeviceCheck.LiteModeBlockedReason(_device, fsr4.IsUsable) is { } blocked) return Fail(blocked);
 
         GameScan? scan;
         lock (_seen) _seen.TryGetValue(exeDir, out scan);
@@ -1045,7 +1083,7 @@ public sealed class HostService
 
         int pid;
         lock (_seen) _seenPid.TryGetValue(exeDir, out pid);
-        var api = pid > 0 ? LoadedModules.GraphicsApi(pid) : null;
+        var api = pid > 0 ? LoadedModules.GraphicsApi(pid, exeDir) : null;
         if (GameScan.NothingToUpgrade(scan.State, CompatList.IsLoaded, CompatList.Find(scan.Game.Name, scan.ExeName) is not null, api))
             return Fail(GameScan.NothingToUpgradeText);
 
@@ -1066,19 +1104,7 @@ public sealed class HostService
         Installer.Install(scan, _opti, fsr4, _settings, OverlayLookFor(exeDir), loader);
         InstallRegistry.Add(exeDir);
 
-        // Capcom RE Engine games the OptiScaler community says need REFramework get it too.
-        var refNote = "";
-        var compatEntry = CompatList.Find(scan.Game.Name, scan.ExeName);
-        if (CompatList.NeedsREFramework(compatEntry, scan.ExeName))
-            refNote = AddREFramework(exeDir);
-        // FSR 2 games: pick OptiScaler's FSR 2 input settings for this game's graphics API.
-        var fsr2 = InstallConfig.Fsr2Inputs(api, scan.Upscalers.Contains("FSR 2"), scan.State == GameState.NoUpscalerFound);
-        if (fsr2.Count > 0)
-        {
-            IniFile.SetValues(Path.Combine(exeDir, "OptiScaler.ini"), fsr2);
-            Log.Info($"FSR 2 input settings for {scan.Game.Name} ({api ?? "unknown API"}): " +
-                     string.Join(", ", fsr2.Select(v => $"{v.Key}={v.Value}")));
-        }
+        var refNote = ApplyLiteExtras(exeDir, scan, api);
         Forget(exeDir);
         return new
         {
@@ -1106,8 +1132,7 @@ public sealed class HostService
 
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
         var fsr4 = Fsr4Library.Load();
-        if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
-        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
+        if (!standard && DeviceCheck.LiteModeBlockedReason(_device, fsr4.IsUsable) is { } blocked) return Fail(blocked);
 
         if (ForegroundGame.AnyRunningFrom(exeDir))
         {
@@ -1120,6 +1145,7 @@ public sealed class HostService
                 Source = scan.Game.Source.ToString(),
                 Mode = standard ? "standard" : "lite",
                 Build = _opti.Build,
+                Api = LastKnownApi(exeDir) ?? "",
                 BackupOld = backupOld,
             });
             Forget(exeDir);
@@ -1136,9 +1162,9 @@ public sealed class HostService
         try
         {
             var manifest = Installer.InstallAdoptingManual(scan, _opti, fsr4, _settings, standard, OverlayLookFor(exeDir), backupOld);
-            if (manifest.InstallMode == "standard") Installer.EnableDiagnosticLog(exeDir);
-            ManualTakeoverRequest.Remove(exeDir);
             InstallRegistry.Add(exeDir);
+            ManualTakeoverRequest.Remove(exeDir);
+            ApplyPostInstallExtras(exeDir, scan, standard, LastKnownApi(exeDir));
             Forget(exeDir);
             Log.Info($"Took over manual OptiScaler in {exeDir}: {_opti.Build}, {(standard ? "standard" : "lite")} mode, backup={backupOld}");
             var backupNote = backupOld
@@ -1171,8 +1197,7 @@ public sealed class HostService
         if (manifest is null) return Fail("这个游戏还没装 OptiScaler。");
         if (string.IsNullOrWhiteSpace(mode)) mode = manifest.InstallMode;
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
-        if (!standard && !Fsr4Library.Load().IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
-        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
+        if (!standard && DeviceCheck.LiteModeBlockedReason(_device, Fsr4Library.Load().IsUsable) is { } blocked) return Fail(blocked);
 
         var sameMode = standard == manifest.InstallMode.Equals("standard", StringComparison.OrdinalIgnoreCase);
         if (!sameMode) return Reinstall(exeDir, mode);
@@ -1180,12 +1205,34 @@ public sealed class HostService
         if (manifest.OptiBuild.Equals(_opti.Build, StringComparison.OrdinalIgnoreCase))
             return new { ok = true, message = "已经是最新版本了。" };
         if (ForegroundGame.AnyRunningFrom(exeDir))
-            return Fail("游戏正在运行。请先关闭游戏，再点「更新」。");
+        {
+            manifest.PendingUpdateBuild = _opti.Build;
+            manifest.PendingReinstallMode = "";
+            manifest.Save(exeDir);
+            Forget(exeDir);
+            Log.Info($"Update after {manifest.GameName} closes: {_opti.Build}");
+            return new
+            {
+                ok = true,
+                message = $"{manifest.GameName} 正在运行。关闭游戏后会自动更新到 {_opti.DisplayName}；OptiScaler.ini 的设置会保留。",
+            };
+        }
 
         try
         {
-            if (!Installer.UpdateOpti(exeDir, _opti))
+            if (!Installer.UpdateOpti(exeDir, _opti, allowOptiPatcher: !_device.IsNvidia))
                 return new { ok = true, message = "已经是最新版本了。" };
+            // A queued update/reinstall from while the game was running must not survive this immediate update:
+            // otherwise a later watcher tick would apply the queued build and roll the version backwards.
+            var after = InstallManifest.TryLoad(exeDir);
+            if (after is not null)
+            {
+                after.PendingUpdateBuild = "";
+                after.PendingReinstallMode = "";
+                after.PendingReinstallBuild = "";
+                after.PendingReinstallApi = "";
+                after.Save(exeDir);
+            }
             RefreshOptiPatcher(exeDir);
             Forget(exeDir);
             return new
@@ -1213,8 +1260,7 @@ public sealed class HostService
 
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
         var fsr4 = Fsr4Library.Load();
-        if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
-        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
+        if (!standard && DeviceCheck.LiteModeBlockedReason(_device, fsr4.IsUsable) is { } blocked) return Fail(blocked);
 
         GameScan? scan;
         lock (_seen) _seen.TryGetValue(exeDir, out scan);
@@ -1226,6 +1272,8 @@ public sealed class HostService
         {
             manifest.PendingReinstallMode = standard ? "standard" : "lite";
             manifest.PendingReinstallBuild = _opti.Build;
+            manifest.PendingReinstallApi = LastKnownApi(exeDir) ?? "";
+            manifest.PendingUpdateBuild = "";
             manifest.RemoveOnExit = false;
             manifest.Save(exeDir);
             Forget(exeDir);
@@ -1265,6 +1313,7 @@ public sealed class HostService
                 Installer.InstallAdoptingManual(refreshed, _opti, fsr4, _settings, standard,
                     OverlayLookFor(exeDir), backupOld: false);
                 InstallRegistry.Add(exeDir);
+                ApplyPostInstallExtras(exeDir, refreshed, standard, LastKnownApi(exeDir));
                 Forget(exeDir);
                 return new
                 {
@@ -1403,7 +1452,7 @@ public sealed class HostService
                 if (c.Signature != SignatureCheck.AmdVerified)
                     problems.Add($"{c.FileName} 不是带签名的 AMD 驱动文件，或者签名后被改过。");
                 if (Fsr4Library.IsOlderThanMinimum(c))
-                    problems.Add($"{c.FileName} 是 {c.Version} 版，比 FSR 4.1.2 (2.4.0.4370) 旧，可能没有 Lite。");
+                    problems.Add($"{c.FileName} 的版本是 {c.Version}，未知或低于 FSR 4.1.2 (2.4.0.4370)，可能没有 Lite。");
             }
 
             if (problems.Count > 0 && !allowUnverified)
@@ -1437,15 +1486,36 @@ public sealed class HostService
         return InstallConfig.OverlayLookFor(_settings.OverlaySize, height, Installer.OptiReadsKey(dll, "FpsOverlayFontSize"));
     }
 
+    /// <summary>Apply an ini setting to every installed game. A locked/readonly game must not stop the others or
+    /// turn the already-saved global setting into a false "all done"; return names that failed for the message.</summary>
+    private List<string> ApplyToInstalled(Action<string> apply)
+    {
+        var failed = new List<string>();
+        foreach (var dir in InstallRegistry.Load())
+        {
+            try { apply(dir); }
+            catch (Exception ex)
+            {
+                failed.Add(InstallManifest.TryLoad(dir)?.GameName ?? Path.GetFileName(dir));
+                Log.Warn($"Couldn't apply a setting in {dir}: {ex.Message}");
+            }
+        }
+        return failed;
+    }
+
+    private static string FailedSuffix(List<string> failed) =>
+        failed.Count == 0 ? "" : $" 有 {failed.Count} 个游戏未能更新：{string.Join("、", failed)}。关掉游戏后可再试。";
+
     private object OverlaySize(string size)
     {
         if (!InstallConfig.OverlaySizes.Any(s => s.Key == size)) return Fail("不认识的叠加层大小。");
         _settings.OverlaySize = size;
         _settings.OverlaySizeChosen = true;
         _settings.Save();
-        foreach (var dir in InstallRegistry.Load()) Installer.ApplyOverlay(dir, _settings.ShowResolutionOverlay, OverlayLookFor(dir), _settings.OverlayPosition);
+        var failed = ApplyToInstalled(dir =>
+            Installer.ApplyOverlay(dir, _settings.ShowResolutionOverlay, OverlayLookFor(dir), _settings.OverlayPosition));
         var label = InstallConfig.OverlaySizes.First(s => s.Key == size).Label;
-        return new { ok = true, message = $"叠加层大小：{label}。重启游戏后生效。" };
+        return new { ok = failed.Count == 0, message = $"叠加层大小：{label}。重启游戏后生效。" + FailedSuffix(failed) };
     }
 
     private object OverlayPosition(string position)
@@ -1453,24 +1523,64 @@ public sealed class HostService
         if (!InstallConfig.OverlayPositions.Any(p => p.Key == position)) return Fail("不认识的叠加层位置。");
         _settings.OverlayPosition = position;
         _settings.Save();
-        foreach (var dir in InstallRegistry.Load())
-            Installer.ApplyOverlay(dir, _settings.ShowResolutionOverlay, OverlayLookFor(dir), position);
+        var failed = ApplyToInstalled(dir =>
+            Installer.ApplyOverlay(dir, _settings.ShowResolutionOverlay, OverlayLookFor(dir), position));
         var label = InstallConfig.OverlayPositions.First(p => p.Key == position).Label;
-        return new { ok = true, message = $"叠加层移到了 {label}。重启游戏后生效。" };
+        return new { ok = failed.Count == 0, message = $"叠加层移到了 {label}。重启游戏后生效。" + FailedSuffix(failed) };
     }
 
     private object Overlay(bool on)
     {
         _settings.ShowResolutionOverlay = on;
         _settings.Save();
-        foreach (var dir in InstallRegistry.Load()) Installer.ApplyOverlay(dir, on, OverlayLookFor(dir), _settings.OverlayPosition);
+        var failed = ApplyToInstalled(dir =>
+            Installer.ApplyOverlay(dir, on, OverlayLookFor(dir), _settings.OverlayPosition));
         return new
         {
-            ok = true,
+            ok = failed.Count == 0,
             message = on
-                ? "已开启叠加层。重启游戏后就能看到 FPS 和渲染分辨率。"
-                : "叠加层已关闭，下次启动游戏起不显示。",
+                ? "已开启叠加层。重启游戏后就能看到 FPS 和渲染分辨率。" + FailedSuffix(failed)
+                : "叠加层已关闭，下次启动游戏起不显示。" + FailedSuffix(failed),
         };
+    }
+
+    private string? LastKnownApi(string exeDir)
+    {
+        int pid;
+        lock (_seen) _seenPid.TryGetValue(exeDir, out pid);
+        return pid > 0 ? LoadedModules.GraphicsApi(pid, exeDir) : null;
+    }
+
+    /// <summary>The Lite extras a normal Install does after the files land: REFramework when the compatibility list
+    /// needs it, and the FSR 2 input switches for this game's graphics API. Shared with immediate manual takeover.</summary>
+    private string ApplyLiteExtras(string exeDir, GameScan scan, string? api)
+    {
+        // Capcom RE Engine games the OptiScaler community says need REFramework get it too.
+        var refNote = "";
+        var compatEntry = CompatList.Find(scan.Game.Name, scan.ExeName);
+        if (CompatList.NeedsREFramework(compatEntry, scan.ExeName))
+            refNote = AddREFramework(exeDir);
+        // FSR 2 games: pick OptiScaler's FSR 2 input settings for this game's graphics API.
+        var fsr2 = InstallConfig.Fsr2Inputs(api, scan.Upscalers.Contains("FSR 2"), scan.State == GameState.NoUpscalerFound);
+        if (fsr2.Count > 0)
+        {
+            IniFile.SetValues(Path.Combine(exeDir, "OptiScaler.ini"), fsr2);
+            Log.Info($"FSR 2 input settings for {scan.Game.Name} ({api ?? "unknown API"}): " +
+                     string.Join(", ", fsr2.Select(v => $"{v.Key}={v.Value}")));
+        }
+        return refNote;
+    }
+
+    /// <summary>After a successful adopt/reinstall: make the standard-mode or Lite post-install call, but never let
+    /// a locked OptiScaler.ini turn a finished install into "failed" before InstallRegistry has recorded it.</summary>
+    private void ApplyPostInstallExtras(string exeDir, GameScan scan, bool standard, string? api)
+    {
+        try
+        {
+            if (standard) Installer.EnableDiagnosticLog(exeDir);
+            else ApplyLiteExtras(exeDir, scan, api);
+        }
+        catch (Exception ex) { Log.Warn($"Couldn't apply post-install settings in {exeDir}: {ex.Message}"); }
     }
 
     /// <summary>Adds REFramework to an installed game. Returns a sentence for the install message.</summary>
@@ -1557,13 +1667,23 @@ public sealed class HostService
         catch (Exception ex) { Log.Warn($"Couldn't update OptiPatcher in {dir}: {ex.Message}"); }
     }
 
-    /// <summary>Brings REFramework up to the cached nightly in a game that has it from OptiScaler (not running).</summary>
+    /// <summary>Brings REFramework up to the cached nightly in a game that has it from OptiScaler (not running),
+    /// and retries adding it when a Lite game needs it but the first download failed.</summary>
     private void RefreshREFramework(string dir)
     {
         var m = InstallManifest.TryLoad(dir);
-        if (_ref is null || m is null || m.REFrameworkVersion.Length == 0) return;
+        if (_ref is null || m is null) return;
+        var needed = m.REFrameworkVersion.Length == 0 &&
+                     m.InstallMode.Equals("lite", StringComparison.OrdinalIgnoreCase) &&
+                     CompatList.NeedsREFramework(CompatList.Find(m.GameName, m.ExeName), m.ExeName);
+        if (m.REFrameworkVersion.Length == 0 && !needed) return;
         // Also run when REFramework is current: it keeps REFramework's menu set to start closed.
-        try { Installer.AddREFramework(dir, _ref); }
+        try
+        {
+            Installer.AddREFramework(dir, _ref);
+            IniFile.SetValues(Path.Combine(dir, "OptiScaler.ini"),
+                new[] { new InstallConfig.IniValue("Menu", "ShortcutKey", "0x24") });
+        }
         catch (Exception ex) { Log.Warn($"Couldn't update REFramework in {dir}: {ex.Message}"); }
     }
 
@@ -1614,16 +1734,17 @@ public sealed class HostService
     private object CheckWidgetUpdate()
     {
         if (_widgetUpdating) return new { ok = true, message = _widgetUpdateMessage ?? "正在更新…" };
-        (string Tag, Version Version)? found;
-        try { found = WaitNetwork(() => SelfUpdate.CheckAsync(force: true)); }
+        SelfUpdate.CheckResult outcome;
+        try { outcome = WaitNetwork(() => SelfUpdate.CheckWithResultAsync(force: true)); }
         catch (TimeoutException) { return Fail("检查更新超时，请稍后再试。"); }
-        _widgetUpdate = found;
+        if (!outcome.Ok) return Fail("检查更新失败：" + (outcome.Error ?? "网络错误") + "。请稍后再试。");
+        _widgetUpdate = outcome.Newer;
         _widgetUpdateFailed = false;
         _widgetUpdateMessage = null;
         return new
         {
             ok = true,
-            message = found is { } u
+            message = outcome.Newer is { } u
                 ? $"发现新版本 {SelfUpdate.Display(u.Version)}，点「更新」安装。"
                 : $"已是最新版本（{SelfUpdate.Display(SelfUpdate.Installed)}）。",
         };
@@ -1672,13 +1793,13 @@ public sealed class HostService
         int updated = 0, running = 0, failed = 0;
         foreach (var dir in InstallRegistry.Load())
         {
-            if (!IsOutdated(InstallManifest.TryLoad(dir))) continue;
             if (ForegroundGame.AnyRunningFrom(dir)) { running++; continue; }
             try
             {
                 RefreshREFramework(dir);
                 RefreshOptiPatcher(dir);
-                if (Installer.UpdateOpti(dir, _opti)) updated++;
+                if (!IsOutdated(InstallManifest.TryLoad(dir))) continue;
+                if (Installer.UpdateOpti(dir, _opti, allowOptiPatcher: !_device.IsNvidia)) updated++;
                 Forget(dir);
             }
             catch (Exception ex)
@@ -1772,7 +1893,7 @@ public sealed class HostService
                         RefreshREFramework(dir); // REFramework nightlies move independently of OptiScaler's
                         RefreshOptiPatcher(dir); // so do OptiPatcher's releases; also puts it back if it's gone
                         if (!IsOutdated(InstallManifest.TryLoad(dir))) continue;
-                        if (Installer.UpdateOpti(dir, opti)) updated++;
+                        if (Installer.UpdateOpti(dir, opti, allowOptiPatcher: !_device.IsNvidia)) updated++;
                         Forget(dir);
                     }
                     catch (Exception ex)
@@ -1860,13 +1981,13 @@ public sealed class HostService
     {
         _settings.ShowFsr4Watermark = on;
         _settings.Save();
-        foreach (var dir in InstallRegistry.Load()) Installer.ApplyWatermark(dir, on);
+        var failed = ApplyToInstalled(dir => Installer.ApplyWatermark(dir, on));
         return new
         {
-            ok = true,
+            ok = failed.Count == 0,
             message = on
-                ? "已开启水印。重启游戏后运行时就会看到 FSR 4 水印。"
-                : "水印已关闭，下次启动游戏起不显示。",
+                ? "已开启水印。重启游戏后运行时就会看到 FSR 4 水印。" + FailedSuffix(failed)
+                : "水印已关闭，下次启动游戏起不显示。" + FailedSuffix(failed),
         };
     }
 

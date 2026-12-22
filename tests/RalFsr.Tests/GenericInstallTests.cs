@@ -123,4 +123,48 @@ public class GenericInstallTests
             Directory.Delete(game, true);
         }
     }
+
+    [Fact]
+    public void A_manifest_cannot_point_EngineIniCreatedDir_at_an_unrelated_folder()
+    {
+        var root = NewTempDir("manifest-engine-dir");
+        var project = "RalFsrTestProject-" + Guid.NewGuid().ToString("N");
+        var game = Path.Combine(root, project, "Binaries", "Win64");
+        Directory.CreateDirectory(game);
+        try
+        {
+            var expected = FrameGen.EngineIniPath(game);
+            Assert.NotNull(expected);
+            var manifest = new InstallManifest { GameName = "X", ProxyName = "dxgi.dll" };
+            manifest.FrameGen.EngineIniPath = expected!;
+            manifest.FrameGen.EngineIniCreatedDir = Path.Combine(Path.GetTempPath(), "an-unrelated-folder");
+            manifest.Save(game);
+            Assert.Null(InstallManifest.TryLoad(game));
+
+            manifest.FrameGen.EngineIniCreatedDir =
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), project);
+            manifest.Save(game);
+            Assert.NotNull(InstallManifest.TryLoad(game));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Switching_a_missing_loader_does_not_silently_change_the_manifest()
+    {
+        var game = NewTempDir("missing-loader");
+        try
+        {
+            new InstallManifest { GameName = "G", ProxyName = "dxgi.dll" }.Save(game);
+            Assert.Throws<InvalidOperationException>(() => Installer.SwitchProxy(game, automatic: true));
+            Assert.Equal("dxgi.dll", InstallManifest.TryLoad(game)!.ProxyName);
+        }
+        finally
+        {
+            Directory.Delete(game, true);
+        }
+    }
 }

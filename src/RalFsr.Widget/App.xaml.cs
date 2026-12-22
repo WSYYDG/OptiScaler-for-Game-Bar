@@ -16,7 +16,6 @@ namespace RalFsr.Widget
 
         public static event EventHandler ConnectionChanged;
 
-        private static BackgroundTaskDeferral _serviceDeferral;
         private XboxGameBarWidget _widget;
 
         public App()
@@ -96,19 +95,23 @@ namespace RalFsr.Widget
                     StringComparison.OrdinalIgnoreCase))
                 return;
 
-            _serviceDeferral = args.TaskInstance.GetDeferral();
-            args.TaskInstance.Canceled += OnServiceCanceled;
-            Connection = details.AppServiceConnection;
+            // Each activation has its own task/deferral. A late "canceled" from the previous connection must not
+            // clear or release the connection that has just replaced it.
+            var connection = details.AppServiceConnection;
+            var deferral = args.TaskInstance.GetDeferral();
+            args.TaskInstance.Canceled += (cancelSender, cancelArgs) => OnServiceCanceled(connection, deferral);
+            Connection = connection;
             ConnectionChanged?.Invoke(null, EventArgs.Empty);
         }
 
-        private void OnServiceCanceled(IBackgroundTaskInstance sender, BackgroundTaskCancellationReason reason)
+        private static void OnServiceCanceled(AppServiceConnection connection, BackgroundTaskDeferral deferral)
         {
-            Connection = null;
-            var deferral = _serviceDeferral;
-            _serviceDeferral = null;
-            deferral?.Complete();
-            ConnectionChanged?.Invoke(null, EventArgs.Empty);
+            if (ReferenceEquals(Connection, connection))
+            {
+                Connection = null;
+                ConnectionChanged?.Invoke(null, EventArgs.Empty);
+            }
+            try { deferral.Complete(); } catch (Exception) { /* already completed or task gone */ }
         }
     }
 }

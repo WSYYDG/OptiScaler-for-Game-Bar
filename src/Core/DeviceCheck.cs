@@ -135,6 +135,30 @@ public static class DeviceCheck
                   : "受支持。这颗 Radeon 显卡不在已测试列表里，但 OptiScaler 应该能运行。", isAsus);
     }
 
+    /// <summary>
+    /// Why the non-standard (FSR 4.1.2 Lite) mode cannot proceed, or null when it can.
+    /// The NVIDIA check comes first: an NVIDIA PC without FSR 4 files must be told to use Standard mode, not
+    /// sent off to import AMD-only files.
+    /// </summary>
+    public static string? LiteModeBlockedReason(DeviceInfo device, bool fsr4Usable)
+    {
+        if (!device.CanInstall)
+            return device.Message;
+        if (device.IsNvidia)
+            return "NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。";
+        if (!fsr4Usable)
+            return "请先导入 FSR 4.1.2 文件。";
+        return null;
+    }
+
+    /// <summary>The same check for either pending install mode: unsupported hardware blocks both, Lite has the extra
+    /// NVIDIA/missing-FSR4 rules, and Standard is always allowed on a supported device.</summary>
+    public static string? InstallModeBlockedReason(DeviceInfo device, bool standard, bool fsr4Usable)
+    {
+        if (!device.CanInstall) return device.Message;
+        return standard ? null : LiteModeBlockedReason(device, fsr4Usable);
+    }
+
     /// <summary>A readable device name: Lenovo keeps it in SystemFamily ("Legion Go 8APU1"), others in Model.</summary>
     private static string DeviceName(string maker)
     {

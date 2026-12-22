@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace RalFsrHelper.Core;
@@ -80,7 +81,7 @@ public static class OptiScalerSource
             }
 
             var archive = Path.Combine(AppPaths.OptiCache, asset.Value.Name);
-            await DownloadAsync(asset.Value.Url, archive, asset.Value.Size, progress, ct);
+            await DownloadAsync(asset.Value.Url, archive, asset.Value.Size, asset.Value.Digest, progress, ct);
 
             progress.Report("Unpacking OptiScaler...");
             // A fresh folder name each time: a .tmp folder left by an earlier try may still be held open.
@@ -135,7 +136,7 @@ public static class OptiScalerSource
         _ => ex.Message,
     };
 
-    private static async Task<(string Name, string Url, long Size)?> GetLatestAssetAsync(CancellationToken ct)
+    private static async Task<(string Name, string Url, long Size, string Digest)?> GetLatestAssetAsync(CancellationToken ct)
     {
         using var response = await Http.GetAsync(NightlyApi, ct);
         if ((int)response.StatusCode is 403 or 429)
@@ -152,7 +153,7 @@ public static class OptiScalerSource
             ? doc.RootElement.EnumerateArray().ToList()
             : new List<JsonElement> { doc.RootElement };
 
-        (string Name, string Url, long Size, DateTime Created)? best = null;
+        (string Name, string Url, long Size, string Digest, DateTime Created)? best = null;
         foreach (var release in releases)
         {
             if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
@@ -165,16 +166,28 @@ public static class OptiScalerSource
                 if (!name.StartsWith("OptiScaler", StringComparison.OrdinalIgnoreCase)) continue;
                 if (name.Contains("debug", StringComparison.OrdinalIgnoreCase)) continue;
                 if (a.TryGetProperty("state", out var state) && state.GetString() != "uploaded") continue;
+                if (!name.Equals(Path.GetFileName(name), StringComparison.Ordinal)) continue;
+                var url = a.GetProperty("browser_download_url").GetString() ?? "";
+                if (!url.StartsWith("https://github.com/" + "WSYYDG/OptiScaler-for-Game-Bar/releases/download/",
+                        StringComparison.OrdinalIgnoreCase)) continue;
+                var digest = a.TryGetProperty("digest", out var digestElement) &&
+                             digestElement.ValueKind == JsonValueKind.String
+                    ? digestElement.GetString() ?? ""
+                    : "";
+                // New GitHub release assets publish a digest. Skip an asset without one rather than installing an
+                // unverified executable; an older release with a digest may still be chosen.
+                if (!digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) || digest.Length != 71) continue;
 
                 var created = a.GetProperty("created_at").GetDateTime();
                 if (best is null || created > best.Value.Created)
-                    best = (name, a.GetProperty("browser_download_url").GetString() ?? "", a.GetProperty("size").GetInt64(), created);
+                    best = (name, url, a.GetProperty("size").GetInt64(), digest[7..].ToLowerInvariant(), created);
             }
         }
-        return best is null ? null : (best.Value.Name, best.Value.Url, best.Value.Size);
+        return best is null ? null : (best.Value.Name, best.Value.Url, best.Value.Size, best.Value.Digest);
     }
 
-    private static async Task DownloadAsync(string url, string target, long size, IProgress<string> progress, CancellationToken ct)
+    private static async Task DownloadAsync(string url, string target, long size, string expectedSha256,
+        IProgress<string> progress, CancellationToken ct)
     {
         using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
@@ -184,17 +197,26 @@ public static class OptiScalerSource
         var total = response.Content.Headers.ContentLength ?? size;
         await using var input = await response.Content.ReadAsStreamAsync(ct);
         await using var output = File.Create(target);
+        using var hash = SHA256.Create();
         var buffer = new byte[81920];
         long done = 0;
         int read, lastPercent = -1;
         while ((read = await input.ReadAsync(buffer, ct)) > 0)
         {
+            hash.TransformBlock(buffer, 0, read, null, 0);
             await output.WriteAsync(buffer.AsMemory(0, read), ct);
             done += read;
             var percent = total > 0 ? (int)(done * 100 / total) : -1;
             if (percent == lastPercent) continue;
             lastPercent = percent;
             progress.Report(percent >= 0 ? $"Downloading OptiScaler... {percent}%" : $"Downloading OptiScaler... {done / (1024 * 1024)} MB");
+        }
+        hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        var actual = hash.Hash is null ? "" : Convert.ToHexString(hash.Hash);
+        if (done != size || !actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            TryDelete(() => File.Delete(target));
+            throw new InvalidDataException("OptiScaler archive failed size/SHA-256 verification.");
         }
     }
 

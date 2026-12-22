@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\Core\**\*.cs" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\RalFsr.Host\InstallRegistry.cs" Link="Host\InstallRegistry.cs" />
+    <Compile Include="..\..\src\RalFsr.Host\LoadedModules.cs" Link="Host\LoadedModules.cs" />
     <None Include="data\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

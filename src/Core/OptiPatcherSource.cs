@@ -207,9 +207,14 @@ public static class OptiPatcherSource
                 return cached;
 
             var newest = await NewestFromGitHubAsync();
+            if (newest.Tag.Equals(cached.Tag, StringComparison.Ordinal))
+            {
+                File.WriteAllText(LastCheckFile, now.ToString("O"));
+                return cached;
+            }
+            var downloaded = await DownloadAsync(newest);
             File.WriteAllText(LastCheckFile, now.ToString("O"));
-            if (newest.Tag.Equals(cached.Tag, StringComparison.Ordinal)) return cached;
-            return await DownloadAsync(newest);
+            return downloaded;
         }
         catch (Exception ex)
         {

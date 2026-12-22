@@ -40,6 +40,7 @@ namespace RalFsr.Widget
                     Starting?.Invoke(null, attempt + 1);
                     await Task.Delay(TimeSpan.FromSeconds(3));
                 }
+                if (App.Connection != null) return true; // a late helper beat this retry; don't kill it with a new launch
 
                 _connected = new TaskCompletionSource<bool>();
                 App.ConnectionChanged += OnConnectionChanged;

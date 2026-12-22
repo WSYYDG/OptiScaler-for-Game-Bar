@@ -37,6 +37,7 @@ namespace RalFsr.Widget
         private bool _suppressOverlayEvent;
         private readonly List<string> _scaleKeys = new List<string>();
         private bool _busy;
+        private bool _notifyBusy;
         private readonly SemaphoreSlim _refreshGate = new SemaphoreSlim(1, 1);
         private int _stateSeq;
         private string _optiVersionsSig;
@@ -49,6 +50,8 @@ namespace RalFsr.Widget
         private string _loaderChoice = "";
         private string _loaderChoiceGame = "";
         private string _installMode = "standard";
+        private string _modeSyncedGame = "";
+        private string _modeSyncedMode = "";
         private bool _moreOpen;
         private bool _suppressPresetEvent;
 
@@ -154,7 +157,7 @@ namespace RalFsr.Widget
             try
             {
                 if (seq != _stateSeq || _busy) return; // a newer refresh or command superseded this response
-                await RefreshCoreAsync(quiet);
+                await RefreshCoreAsync(quiet, seq);
             }
             finally
             {
@@ -162,7 +165,7 @@ namespace RalFsr.Widget
             }
         }
 
-        private async Task RefreshCoreAsync(bool quiet)
+        private async Task RefreshCoreAsync(bool quiet, int seq)
         {
             if (!quiet) StatusText.Text = "";
 
@@ -185,16 +188,37 @@ namespace RalFsr.Widget
             }
 
             var state = await HostClient.SendAsync("state", "targetName", targetName, "targetIsGame", targetIsGame);
+            if (seq != _stateSeq || _busy) return; // await gave a newer command/refresh time to supersede us
             if (!Json.Bool(state, "ok"))
             {
-                GameName.Text = HostClient.JustUpdated() ? "请重启完成更新" : "助手未运行";
-                GameMeta.Text = "";
-                GameStatus.Text = Json.Str(state, "message");
-                GameActions.Visibility = Visibility.Collapsed;
+                RenderUnavailable(state);
                 return;
             }
 
             Render(state);
+        }
+
+        /// <summary>The helper is gone or did not answer. Drop every old game/derived field so stale buttons from the
+        /// last good state cannot send commands against a game that may no longer be current.</summary>
+        private void RenderUnavailable(JsonObject state)
+        {
+            RenderGame(null);
+            _deviceSupported = false;
+            _setupReady = false;
+            _gameInstalled = false;
+            _exeDir = null;
+            _gameState = "";
+            _antiCheatName = "";
+            _installedSig = null;
+            _installedCount = 0;
+            _moreOpen = false;
+            ApplyMoreVisibility();
+            GameName.Text = HostClient.JustUpdated() ? "请重启完成更新" : "助手未运行";
+            GameMeta.Text = "";
+            GameStatus.Text = Json.Str(state, "message");
+            GameActions.Visibility = Visibility.Collapsed;
+            InstalledPanel.Visibility = Visibility.Collapsed;
+            _poll.Start();
         }
 
         private void Render(JsonObject state)
@@ -209,6 +233,11 @@ namespace RalFsr.Widget
             DeviceBanner.Visibility = Json.Bool(device, "showNote") ? Visibility.Visible : Visibility.Collapsed;
             DeviceBannerText.Text = Json.Str(device, "message");
             HideNoteButton.Visibility = Json.Bool(device, "canHideNote") ? Visibility.Visible : Visibility.Collapsed;
+
+            // Follow the selected game's actual mode: a Lite install must reopen as Lite, not as Standard. Only sync
+            // when the game or its recorded mode changes, so a deliberate pick for the next install still sticks.
+            var game = Json.Obj(state, "game");
+            SyncInstallMode(game);
 
             // Setup
             var opti = Json.Obj(state, "opti");
@@ -300,7 +329,6 @@ namespace RalFsr.Widget
             RenderWidgetVersion(Json.Obj(state, "widget"));
             _suppressOverlayEvent = false;
 
-            var game = Json.Obj(state, "game");
             RenderGame(game);
 
             // Keep polling while downloading, or while an installed game isn't fully active yet / might change.
@@ -312,6 +340,34 @@ namespace RalFsr.Widget
             RenderInstalled(Json.Arr(state, "installed"));
             RenderUpdates(Json.Num(state, "updatesAvailable"));
             ApplyMoreVisibility();
+        }
+
+        private void SyncInstallMode(JsonObject game)
+        {
+            if (game == null)
+            {
+                _modeSyncedGame = "";
+                _modeSyncedMode = "";
+                return;
+            }
+            var exeDir = Json.Str(game, "exeDir");
+            var installed = Json.Bool(game, "installed");
+            var mode = installed ? Json.Str(game, "installMode", "standard") : "standard";
+            if (string.Equals(_modeSyncedGame, exeDir, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(_modeSyncedMode, mode, StringComparison.OrdinalIgnoreCase))
+                return;
+            _modeSyncedGame = exeDir;
+            _modeSyncedMode = mode;
+            if (!mode.Equals("lite", StringComparison.OrdinalIgnoreCase) || _deviceNvidia) mode = "standard";
+            _installMode = mode;
+            for (var i = 0; i < InstallModeCombo.Items.Count; i++)
+            {
+                if ((InstallModeCombo.Items[i] as ComboBoxItem)?.Tag as string == mode)
+                {
+                    InstallModeCombo.SelectedIndex = i;
+                    break;
+                }
+            }
         }
 
         /// <summary>The LinkGame-style simple screen keeps setup and extra controls behind one toggle.</summary>
@@ -353,6 +409,7 @@ namespace RalFsr.Widget
                 _loaderChoiceGame = "";
                 _suppressLoaderEvent = true;
                 LoaderCombo.Items.Clear();
+                _loaderChoicesSig = null;
                 LoaderCombo.SelectedIndex = -1;
                 LoaderCombo.IsEnabled = false;
                 _suppressLoaderEvent = false;
@@ -365,7 +422,6 @@ namespace RalFsr.Widget
                 ScalePanel.Visibility = Visibility.Collapsed;
                 ResolutionPanel.Visibility = Visibility.Collapsed;
                 ResolutionText.Visibility = Visibility.Collapsed;
-                AutoFixBanner.Visibility = Visibility.Collapsed;
                 SwitchLoaderButton.Visibility = Visibility.Collapsed;
                 CompatText.Visibility = Visibility.Collapsed;
                 OptiPatcherStateText.Visibility = Visibility.Collapsed;
@@ -378,13 +434,6 @@ namespace RalFsr.Widget
             SwitchLoaderButton.Visibility = Json.Bool(game, "canSwitchLoader") ? Visibility.Visible : Visibility.Collapsed;
 
             RenderResolution(game);
-
-            var autoFix = Json.Str(game, "autoFix");
-            if (!string.IsNullOrEmpty(autoFix))
-            {
-                AutoFixText.Text = autoFix;
-                AutoFixBanner.Visibility = Visibility.Visible; // stays until the next game or widget session
-            }
 
             _exeDir = Json.Str(game, "exeDir");
             _gameInstalled = Json.Bool(game, "installed");
@@ -1026,7 +1075,7 @@ namespace RalFsr.Widget
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close,
             };
-            UseRedPrimaryButton(dialog);
+            UseRedPrimaryButton(dialog, makeDefault: false);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
 
@@ -1081,8 +1130,9 @@ namespace RalFsr.Widget
                     Content = adoptContent,
                     PrimaryButtonText = risky ? "我已了解风险，继续接管" : "接管",
                     CloseButtonText = "取消",
+                    DefaultButton = risky ? ContentDialogButton.Close : ContentDialogButton.Primary,
                 };
-                UseRedPrimaryButton(dialog);
+                UseRedPrimaryButton(dialog, makeDefault: !risky);
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
                 if (!string.Equals(exeDir, _exeDir, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1119,7 +1169,7 @@ namespace RalFsr.Widget
                     ? "你选了不同的安装模式「" + target + "」。切换模式需要先卸载再重装，OptiScaler.ini 的设置会重置。" +
                       "如果游戏正在运行，会等它关闭后自动重装。"
                     : "会用当前选中的版本更新这个游戏。OptiScaler.ini 会逐项合并：你改过的设置保留，新版本的默认值和新增项会补上。" +
-                      "如果已是最新，只会提示已是最新。",
+                      "如果已是最新，只会提示已是最新；如果游戏正在运行，会等它关闭后自动更新。",
                 PrimaryButtonText = switching ? "切换并重装" : "更新",
                 CloseButtonText = "取消",
             };
@@ -1390,30 +1440,49 @@ namespace RalFsr.Widget
         {
             if (_suppressOverlayEvent) return;
             var on = NotifySwitch.IsOn;
-
-            // The watcher starts with Windows through the package's startup task.
-            var note = "";
+            if (_notifyBusy)
+            {
+                _suppressOverlayEvent = true;
+                NotifySwitch.IsOn = !on;
+                _suppressOverlayEvent = false;
+                return;
+            }
+            _notifyBusy = true;
             try
             {
-                var task = await StartupTask.GetAsync("FSR41LiteWatcher");
-                if (on)
+                // Change the host first: only after that succeeds is it right to change the startup task too.
+                var result = await RunCommandAsync("notify", "on", on ? "true" : "false");
+                if (result == null || !Json.Bool(result, "ok"))
                 {
-                    var state = await task.RequestEnableAsync();
-                    if (state == StartupTaskState.DisabledByUser || state == StartupTaskState.DisabledByPolicy)
-                        note = " Windows 把这个开机启动项关了：请到「任务管理器 → 启动应用」里打开「OptiScaler notifications」。";
+                    _suppressOverlayEvent = true;
+                    NotifySwitch.IsOn = !on;
+                    _suppressOverlayEvent = false;
+                    return;
                 }
-                else
-                {
-                    task.Disable();
-                }
-            }
-            catch (Exception)
-            {
-                // Notifications still work this session through the running helper.
-            }
 
-            await RunCommandAsync("notify", "on", on ? "true" : "false");
-            if (note.Length > 0) StatusText.Text += note;
+                // The watcher starts with Windows through the package's startup task.
+                var note = "";
+                try
+                {
+                    var task = await StartupTask.GetAsync("FSR41LiteWatcher");
+                    if (on)
+                    {
+                        var state = await task.RequestEnableAsync();
+                        if (state == StartupTaskState.DisabledByUser || state == StartupTaskState.DisabledByPolicy)
+                            note = " Windows 把这个开机启动项关了：请到「任务管理器 → 启动应用」里打开「OptiScaler notifications」。";
+                    }
+                    else
+                    {
+                        task.Disable();
+                    }
+                }
+                catch (Exception)
+                {
+                    // Notifications still work this session through the running helper.
+                }
+                if (note.Length > 0) StatusText.Text += note;
+            }
+            finally { _notifyBusy = false; }
         }
 
         private async void Uninstall_Click(object sender, RoutedEventArgs e)
@@ -1555,6 +1624,12 @@ namespace RalFsr.Widget
             UninstallButton.IsEnabled = on;
             ScaleChips.IsHitTestVisible = on;
             ExperimentalBody.IsHitTestVisible = on;
+            ReinstallButton.IsEnabled = on && _gameInstalled && _deviceSupported && _setupReady;
+            ExitUninstallButton.IsEnabled = on;
+            SwitchLoaderButton.IsEnabled = on;
+            CheckUpdatesButton.IsEnabled = on;
+            UpdateAllButton.IsEnabled = on;
+            InstalledList.IsHitTestVisible = on;
             if (!on) PrimaryButton.IsEnabled = false;
         }
 
@@ -1572,9 +1647,9 @@ namespace RalFsr.Widget
         /// Makes the dialog's 卸载 button the default and ROG red. The default button takes the accent colour, which
         /// had highlighted 取消 instead; the accent brushes are overridden on the dialog itself.
         /// </summary>
-        private static void UseRedPrimaryButton(ContentDialog dialog)
+        private static void UseRedPrimaryButton(ContentDialog dialog, bool makeDefault = true)
         {
-            dialog.DefaultButton = ContentDialogButton.Primary;
+            if (makeDefault) dialog.DefaultButton = ContentDialogButton.Primary;
             var red = Color.FromArgb(255, 0xE5, 0x00, 0x07);
             dialog.Resources["AccentButtonBackground"] = new SolidColorBrush(red);
             dialog.Resources["AccentButtonBackgroundPointerOver"] = new SolidColorBrush(Color.FromArgb(255, 0xFF, 0x1A, 0x22));

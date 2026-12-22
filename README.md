@@ -28,6 +28,9 @@
 
 **要求：** Windows 11、Xbox Game Bar、AMD Radeon 或 NVIDIA 显卡。
 
+> [!IMPORTANT]
+> **旧版首次升级要手动装一次：** 1.1.85–1.1.93 固定的 `install.ps1` 哈希已经过期，旧端会拒绝直接升级到 1.1.95。请下载本页 zip，手动双击一次 `Install.cmd`；之后自动更新恢复。
+
 ## ✨ 能做什么
 
 | 功能 | 说明 |
@@ -43,6 +46,13 @@
 | 🎛️ 安装前预设 | 超分 / FSR4 档位 / 帧生成 / OptiPatcher：在下次安装、接管、重装时套用 |
 | 🧠 超分「自动」 | 根据游戏实际支持的 `Upscalers`（+ 兼容名单输入）帮你选：**DLSS → FSR → XeSS**；认不出来就保留 `auto` |
 | 🔔 通知与自更新 | 小组件检查本仓库 Releases 自我更新；带通知和游戏内状态提示 |
+
+## 🧩 两种安装模式
+
+- **普通 OptiScaler**（standard）：按所选版本包原样安装。不要求 FSR 4.1.2 文件，也不会把 FSR4 驱动文件写进游戏目录；NVIDIA 只用这个模式。
+- **FSR 4.1.2 Lite（一键）**：AMD Radeon 专用，需要先导入 FSR 4.1.2 文件，并写入 Lite 预设。
+
+在「更多设置 → 安装模式」里切换。导入的 FSR 4 文件只会刷新 Lite 模式里的游戏，不会改动标准模式的安装。
 
 ## 🚀 第一次使用
 
@@ -143,7 +153,7 @@ OptiPatcher 是 OptiScaler 的 ASI 插件，用来在部分游戏里让 AMD 显�
 dotnet test tests\RalFsr.Tests\RalFsr.Tests.csproj -c Release
 
 # 打包（生成 dist\FSR4Lite_x64.zip）
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.87
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.95
 ```
 
 目录：

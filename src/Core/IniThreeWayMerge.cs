@@ -69,6 +69,47 @@ public static class IniThreeWayMerge
             lines.Add(prefix + " " + chosen);
         }
 
+        // Keys the player added themselves are absent from both the old baseline and the new package. The loop
+        // above only walks the new package, so put those user-added keys back or an update silently deletes them.
+        var userAdded = now.Where(kv => !old.ContainsKey(kv.Key) && !fresh.ContainsKey(kv.Key) && !seen.Contains(kv.Key))
+            .ToList();
+        // Top-level (section-less) keys go before the first [section]; appending them to the end would silently
+        // move them into the last section.
+        var topLevel = userAdded.Where(kv => kv.Key[0] == '\0').ToList();
+        if (topLevel.Count > 0)
+        {
+            var insertAt = lines.FindIndex(l => IsSection(l.Trim().TrimStart('\uFEFF'), out _));
+            if (insertAt < 0) insertAt = lines.Count;
+            var topLines = topLevel.Select(kv => kv.Key[1..] + " = " + kv.Value).ToList();
+            topLines.Add("");
+            if (insertAt == 0 && lines.Count > 0 && lines[0].StartsWith('\uFEFF'))
+            {
+                lines[0] = lines[0][1..];
+                topLines[0] = "\uFEFF" + topLines[0];
+            }
+            lines.InsertRange(insertAt, topLines);
+            kept += topLevel.Count;
+        }
+        userAdded = userAdded.Where(kv => kv.Key[0] != '\0').ToList();
+        if (userAdded.Count > 0)
+        {
+            if (lines.Count > 0 && lines[^1].Length > 0) lines.Add("");
+            string? extraSection = null;
+            foreach (var (id, value) in userAdded)
+            {
+                var nul = id.IndexOf('\0');
+                var name = id[..nul];
+                var key = id[(nul + 1)..];
+                if (!string.Equals(extraSection, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (name.Length > 0) lines.Add("[" + name + "]");
+                    extraSection = name;
+                }
+                lines.Add(key + " = " + value);
+                kept++;
+            }
+        }
+
         var removed = old.Keys.Count(k => !fresh.ContainsKey(k));
         return new MergeResult(string.Join("\n", lines), kept, adopted, added, removed);
     }

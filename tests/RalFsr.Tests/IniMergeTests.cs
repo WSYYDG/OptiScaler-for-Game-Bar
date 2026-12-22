@@ -45,6 +45,37 @@ public class IniMergeTests
     }
 
     [Fact]
+    public void A_three_way_merge_keeps_keys_and_sections_the_user_added()
+    {
+        const string baseline = "[A]\r\nKeep = 1\r\n";
+        const string current = "[A]\r\nKeep = 1\r\nMyKey = on\r\n[Mod]\r\nOwnSetting = 7\r\n";
+        const string next = "[A]\r\nKeep = 2\r\nNew = yes\r\n";
+
+        var result = IniThreeWayMerge.Merge(baseline, current, next);
+
+        Assert.Contains("Keep = 2", result.Text);
+        Assert.Contains("New = yes", result.Text);
+        Assert.Contains("MyKey = on", result.Text);
+        Assert.Contains("[Mod]", result.Text);
+        Assert.Contains("OwnSetting = 7", result.Text);
+    }
+
+    [Fact]
+    public void A_top_level_user_key_stays_above_the_first_section()
+    {
+        const string baseline = "[A]\nX = 1\n";
+        const string current = "MyKey = on\n[A]\nX = 1\n";
+        const string next = "[A]\nX = 2\n";
+
+        var result = IniThreeWayMerge.Merge(baseline, current, next);
+
+        var top = result.Text.IndexOf("MyKey = on", StringComparison.Ordinal);
+        var section = result.Text.IndexOf("[A]", StringComparison.Ordinal);
+        Assert.True(top >= 0 && section > top, result.Text);
+        Assert.Contains("X = 2", result.Text);
+    }
+
+    [Fact]
     public void UpdateOpti_merges_the_ini_and_stores_the_new_baseline()
     {
         var root = Path.Combine(Path.GetTempPath(), "ralfsr-tests", "ini-update-" + Guid.NewGuid().ToString("N"));

@@ -12,18 +12,24 @@ $here = $PSScriptRoot
 # During an update from the widget (Update.cmd sets RAL_UPDATE), explain what's happening with Windows notifications
 # under the widget's own name, and reopen Game Bar when the install is done. Manual installs skip all of this.
 $appName = 'OptiScaler'
-function Get-NewVersion($msixPath) {
+function Read-AppxManifest($appxPath) {
     try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $zip = [IO.Compression.ZipFile]::OpenRead($msixPath)
+        $zip = [IO.Compression.ZipFile]::OpenRead($appxPath)
         try {
             $entry = $zip.GetEntry('AppxManifest.xml')
+            if (-not $entry) { return $null }
             $reader = New-Object IO.StreamReader($entry.Open())
-            [xml]$manifest = $reader.ReadToEnd()
-            $reader.Close()
-            $v = [version]$manifest.Package.Identity.Version
-            if ($v.Revision -eq 0) { return "$($v.Major).$($v.Minor).$($v.Build)" } else { return "$v" }
+            try { return [xml]$reader.ReadToEnd() } finally { $reader.Close() }
         } finally { $zip.Dispose() }
+    } catch { return $null }
+}
+function Get-NewVersion($msixPath) {
+    $manifest = Read-AppxManifest $msixPath
+    if (-not $manifest) { return '' }
+    try {
+        $v = [version]$manifest.Package.Identity.Version
+        if ($v.Revision -eq 0) { return "$($v.Major).$($v.Minor).$($v.Build)" } else { return "$v" }
     } catch { return '' }
 }
 function Show-UpdateToast([string]$title, [string]$text) {
@@ -71,8 +77,24 @@ try {
             Add-AppxPackage -Path $dep.FullName -ErrorAction Stop
             Write-Host "  $($dep.Name)"
         } catch {
-            # A same or newer version is already installed, which is fine.
-            Write-Host "  $($dep.Name) (already present)"
+            # Only "a same or newer version is already there" is fine. Any other failure (corrupt package,
+            # no permission, disk full...) must be reported instead of being called "already present".
+            $want = Read-AppxManifest $dep.FullName
+            $present = $false
+            if ($want) {
+                try {
+                    $name = [string]$want.Package.Identity.Name
+                    $version = [version]$want.Package.Identity.Version
+                    $present = (Get-AppxPackage -Name $name -ErrorAction SilentlyContinue |
+                        Where-Object { [version]$_.Version -ge $version } | Select-Object -First 1) -ne $null
+                } catch { $present = $false }
+            }
+            if ($present) {
+                Write-Host "  $($dep.Name) (already present)"
+            } else {
+                Write-Host "  $($dep.Name) failed: $($_.Exception.Message)" -ForegroundColor Yellow
+                throw
+            }
         }
     }
 

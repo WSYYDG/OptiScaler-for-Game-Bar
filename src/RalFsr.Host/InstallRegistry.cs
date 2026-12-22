@@ -14,15 +14,20 @@ public static class InstallRegistry
 
     private static string FilePath => Path.Combine(AppPaths.Root, "installs.json");
 
+    /// <summary>The raw list exactly as stored. Read errors are thrown: write paths must never overwrite the list with
+    /// an empty/partial replacement just because one manifest could not be read.</summary>
+    private static List<string> ReadRaw()
+    {
+        if (!File.Exists(FilePath)) return new List<string>();
+        return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(FilePath)) ?? new List<string>();
+    }
+
     public static List<string> Load()
     {
         try
         {
-            var list = File.Exists(FilePath)
-                ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(FilePath)) ?? new()
-                : new List<string>();
             // Drop entries whose install record is gone (removed by hand, game uninstalled).
-            return list.Where(d => InstallManifest.TryLoad(d) is not null)
+            return ReadRaw().Where(d => InstallManifest.TryLoad(d) is not null)
                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
         catch
@@ -35,7 +40,9 @@ public static class InstallRegistry
     {
         lock (FileGate)
         {
-            var list = Load();
+            // Base the write on the unfiltered list: a manifest that is briefly locked must not permanently delete
+            // its game from installs.json just because another game is being added.
+            var list = ReadRaw();
             if (!list.Contains(exeDir, StringComparer.OrdinalIgnoreCase)) list.Add(exeDir);
             Save(list);
         }
@@ -45,7 +52,7 @@ public static class InstallRegistry
     {
         lock (FileGate)
         {
-            var list = Load();
+            var list = ReadRaw();
             list.RemoveAll(d => d.Equals(exeDir, StringComparison.OrdinalIgnoreCase));
             Save(list);
         }

@@ -254,9 +254,7 @@
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>
-                        <Border x:Name="AutoFixBanner" Visibility="Collapsed" Padding="10" CornerRadius="10" Background="{StaticResource GoodTintBrush}" BorderBrush="{StaticResource GoodLineBrush}" BorderThickness="1">
-                            <TextBlock x:Name="AutoFixText" FontSize="13" TextWrapping="Wrap" />
-                        </Border><StackPanel x:Name="GameActions" Spacing="8" Margin="0,2,0,0">
+                        <StackPanel x:Name="GameActions" Spacing="8" Margin="0,2,0,0">
                             <Button x:Name="PrimaryButton" Style="{StaticResource BigActionButton}" Click="Primary_Click">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>

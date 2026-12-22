@@ -3,6 +3,7 @@ using Xunit;
 
 namespace RalFsrHelper.Tests;
 
+[Collection("FrameGenPresetsCache")]
 public class InstallPresetTests
 {
     [Fact]

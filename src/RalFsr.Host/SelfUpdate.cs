@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -22,12 +21,13 @@ public static class SelfUpdate
 {
     public const string Repo = "WSYYDG/OptiScaler-for-Game-Bar";
     private const string LatestUrl = "https://github.com/" + Repo + "/releases/latest";
-    // Pinned from the 1.1.84 release. Every automatic update must carry this exact installer and signer certificate.
+    // Pinned from the 1.1.94 install.ps1 (unchanged in 1.1.95). Every automatic update must carry this exact installer and signer certificate.
     // Rebuilds with a new certificate must ship a new widget build with the new fingerprint, never trust an arbitrary
     // one from the downloaded zip.
-    private const string ExpectedInstallerSha256 = "843cf8d42221f33580d98270808a66670085c9f8e725f022b57809c3563c63c6";
+    private const string ExpectedInstallerSha256 = "d752341cc213fc111858dce99decfeb0a4bdbe087e3751fba03a465fa2c57c00";
     private const string ExpectedSignerThumbprint = "7263952A726EC816FA04BE8F3D5D7D0F8CE41C84";
     private static readonly Regex StableTag = new(@"^[vV]?\d+(?:\.\d+){2,3}$", RegexOptions.CultureInvariant);
+    private const long MaxUpdateZipBytes = 300L << 20;
     /// <summary>Background check interval (the helper can run for days as the notification watcher).</summary>
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6);
 
@@ -67,7 +67,12 @@ public static class SelfUpdate
     public static string Display(Version v) => v.Revision == 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : v.ToString();
 
     /// <summary>The newest release when it's newer than the installed widget, else null. Never throws.</summary>
-    public static async Task<(string Tag, Version Version)?> CheckAsync(bool force = false, TimeSpan? maxAge = null)
+    public sealed record CheckResult(bool Ok, (string Tag, Version Version)? Newer, string? Error);
+
+    private static (string Tag, Version Version)? CurrentNewer() =>
+        _latest is { } latest && latest.Version > Installed ? latest : null;
+
+    public static async Task<CheckResult> CheckWithResultAsync(bool force = false, TimeSpan? maxAge = null)
     {
         try
         {
@@ -90,15 +95,26 @@ public static class SelfUpdate
                         Log.Info($"Widget update {name} found, but its download isn't attached yet; checking again later");
                     }
                 }
-                else Log.Warn($"Widget update check: no release tag in the redirect ({(int)response.StatusCode})");
+                else
+                {
+                    Log.Warn($"Widget update check: no release tag in the redirect ({(int)response.StatusCode})");
+                    return new CheckResult(false, CurrentNewer(),
+                        $"GitHub 返回了无法识别的版本信息（HTTP {(int)response.StatusCode}）。");
+                }
             }
-            return _latest is { } l && l.Version > Installed ? l : null;
+            return new CheckResult(true, CurrentNewer(), null);
         }
         catch (Exception ex)
         {
             Log.Warn($"Widget update check failed: {ex.Message}");
-            return null;
+            return new CheckResult(false, CurrentNewer(), ex.Message);
         }
+    }
+
+    public static async Task<(string Tag, Version Version)?> CheckAsync(bool force = false, TimeSpan? maxAge = null)
+    {
+        var result = await CheckWithResultAsync(force, maxAge);
+        return result.Ok ? result.Newer : CurrentNewer();
     }
 
     /// <summary>Whether the release's zip is downloadable yet (GitHub answers its download link with a redirect).</summary>
@@ -173,6 +189,7 @@ public static class SelfUpdate
         {
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength ?? 0;
+            if (total > MaxUpdateZipBytes) throw new InvalidDataException("更新包太大了。");
             await using var source = await response.Content.ReadAsStreamAsync();
             await using var file = File.Create(zip);
             var buffer = new byte[81920];
@@ -181,8 +198,9 @@ public static class SelfUpdate
             int read;
             while ((read = await source.ReadAsync(buffer)) > 0)
             {
-                await file.WriteAsync(buffer.AsMemory(0, read));
                 done += read;
+                if (done > MaxUpdateZipBytes) throw new InvalidDataException("更新包太大了。");
+                await file.WriteAsync(buffer.AsMemory(0, read));
                 if (total > 0)
                 {
                     var percent = (int)(done * 100 / total);
@@ -193,12 +211,13 @@ public static class SelfUpdate
                     }
                 }
             }
+            if (total > 0 && done != total) throw new InvalidDataException("更新包没有下载完整，请重试。");
         }
 
         // 2. Unpack and check it's a real release.
         report(new UpdateProgress("正在准备更新…"));
         var files = Path.Combine(dir, "files");
-        ZipFile.ExtractToDirectory(zip, files);
+        ArchiveUtil.ExtractAll(zip, files);
         var installer = Path.Combine(files, "install.ps1");
         if (!File.Exists(installer) || !Directory.EnumerateFiles(files, "*.msix").Any())
             throw new InvalidDataException("下载的文件不像是小组件的更新包。");
@@ -405,20 +424,43 @@ public static class SelfUpdate
             var lines = File.ReadAllLines(pending);
             var tag = lines.ElementAtOrDefault(0) ?? "";
             var log = lines.ElementAtOrDefault(1) ?? "";
-            if (TryParse(tag, out var target) && Installed >= target)
+            if (IsSafeTag(tag) && TryParse(tag, out var target) && Installed >= target)
             {
                 File.Delete(pending);
-                var attempt = Path.GetDirectoryName(log);
+                var attempt = ValidAttemptDir(log);
                 if (!string.IsNullOrEmpty(attempt)) TryDelete(attempt);
                 return $"已更新到新版小组件 {Display(target)}。";
             }
 
-            var text = ReadShared(log); // the installer may still have it open
+            var text = ValidAttemptDir(log) is null ? "" : ReadShared(log); // the installer may still have it open
             var failed = text.Contains("Install failed", StringComparison.OrdinalIgnoreCase);
             if (!failed) return null; // still installing, or the installer hasn't written anything yet
             File.Delete(pending);
             var reason = text[text.IndexOf("Install failed", StringComparison.OrdinalIgnoreCase)..].Split('\n')[0].Trim();
             return $"小组件 {tag.TrimStart('v')} 更新失败：{reason}";
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The attempt folder named by pending.txt must be a GUID directory directly under UpdateRoot, and log
+    /// must be its install.log. Anything else is untrusted input and is never recursively deleted.</summary>
+    private static string? ValidAttemptDir(string log)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(log)) return null;
+            var root = Path.GetFullPath(UpdateRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(log);
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
+            if (!Path.GetFileName(full).Equals("install.log", StringComparison.OrdinalIgnoreCase)) return null;
+            var attempt = Path.GetDirectoryName(full);
+            if (attempt is null) return null;
+            var name = Path.GetFileName(attempt);
+            if (name.Length != 32 || !Guid.TryParseExact(name, "N", out _)) return null;
+            return attempt;
         }
         catch
         {

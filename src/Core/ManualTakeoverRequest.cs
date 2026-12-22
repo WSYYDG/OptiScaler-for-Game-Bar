@@ -15,6 +15,7 @@ public sealed class ManualTakeoverRequest
     public string Source { get; set; } = "";
     public string Mode { get; set; } = "standard";
     public string Build { get; set; } = "";
+    public string Api { get; set; } = "";
     public bool BackupOld { get; set; } = true;
 
     private static readonly object Gate = new();

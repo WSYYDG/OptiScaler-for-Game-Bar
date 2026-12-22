@@ -73,7 +73,7 @@ public static class Fsr4Library
 
     public static bool IsOlderThanMinimum(Fsr4Candidate c) =>
         c.FileName.Equals(InstallConfig.Dx12Fsr4File, StringComparison.OrdinalIgnoreCase) &&
-        Version.TryParse(c.Version, out var v) && v < MinimumDx12Version;
+        (!Version.TryParse(c.Version, out var v) || v < MinimumDx12Version);
 
     private static Fsr4File? Describe(string path) =>
         File.Exists(path) ? new Fsr4File(path, ReadVersion(path), WinTrust.Check(path)) : null;
