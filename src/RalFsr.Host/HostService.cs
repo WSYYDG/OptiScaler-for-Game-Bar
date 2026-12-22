@@ -1462,7 +1462,12 @@ public sealed class HostService
     /// <summary>Adds REFramework to an installed game. Returns a sentence for the install message.</summary>
     private string AddREFramework(string exeDir)
     {
-        var pkg = _ref ?? REFrameworkSource.EnsureLatestAsync().GetAwaiter().GetResult();
+        RefPackage? pkg = _ref;
+        if (pkg is null)
+        {
+            try { pkg = WaitNetwork(() => REFrameworkSource.EnsureLatestAsync()); }
+            catch (Exception ex) { Log.Warn($"REFramework check timed out: {ex.Message}"); }
+        }
         if (pkg is null) return "这个游戏需要 REFramework，但现在下载不到；小组件下次检查更新时会补上。 ";
         _ref = pkg;
         try
@@ -1490,7 +1495,12 @@ public sealed class HostService
     /// <summary>Adds OptiPatcher to an installed game. Returns a sentence for the install message.</summary>
     private string AddOptiPatcher(string exeDir, IReadOnlyCollection<string> upscalers)
     {
-        var op = _op ?? OptiPatcherSource.ForGameAsync().GetAwaiter().GetResult();
+        OptiPatcherFile? op = _op;
+        if (op is null)
+        {
+            try { op = WaitNetwork(() => OptiPatcherSource.ForGameAsync()); }
+            catch (Exception ex) { Log.Warn($"OptiPatcher check timed out: {ex.Message}"); }
+        }
         if (op is null) return "这个游戏需要的 OptiPatcher（让 AMD 显卡也能开 DLSS）现在下载不到；小组件下次检查更新时会补上。 ";
         _op = op;
         try
@@ -1520,7 +1530,12 @@ public sealed class HostService
         if (m is null) return;
         if (m.OptiPatcherVersion.Length == 0 && choice != "on" &&
             CompatList.Find(m.GameName, m.ExeName)?.OptiPatcher != true) return;
-        var op = _op ?? OptiPatcherSource.ForGameAsync().GetAwaiter().GetResult();
+        OptiPatcherFile? op = _op;
+        if (op is null)
+        {
+            try { op = WaitNetwork(() => OptiPatcherSource.ForGameAsync()); }
+            catch (Exception ex) { Log.Warn($"OptiPatcher check timed out: {ex.Message}"); }
+        }
         if (op is null) return;
         _op = op;
         try { Installer.AddOptiPatcher(dir, op); }
@@ -1584,7 +1599,9 @@ public sealed class HostService
     private object CheckWidgetUpdate()
     {
         if (_widgetUpdating) return new { ok = true, message = _widgetUpdateMessage ?? "正在更新…" };
-        var found = SelfUpdate.CheckAsync(force: true).GetAwaiter().GetResult();
+        (string Tag, Version Version)? found;
+        try { found = WaitNetwork(() => SelfUpdate.CheckAsync(force: true)); }
+        catch (TimeoutException) { return Fail("检查更新超时，请稍后再试。"); }
         _widgetUpdate = found;
         _widgetUpdateFailed = false;
         _widgetUpdateMessage = null;
@@ -1905,6 +1922,14 @@ public sealed class HostService
 
     private static string? Arg(IReadOnlyDictionary<string, string> args, string key) =>
         args.TryGetValue(key, out var v) ? v : null;
+
+    /// <summary>
+    /// Run an async network helper on a thread without the Host message-loop SynchronizationContext, and refuse to wait
+    /// more than a few seconds for it. Prevents the request thread (and possibly the message loop) from hanging on a
+    /// slow GitHub answer.
+    /// </summary>
+    private static T WaitNetwork<T>(Func<Task<T>> start, int seconds = 20) =>
+        Task.Run(start).WaitAsync(TimeSpan.FromSeconds(seconds)).GetAwaiter().GetResult();
 
     private static object Fail(string message) => new { ok = false, message };
 }

@@ -2,6 +2,17 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.86 — 审查修复续篇
+
+- Widget：版本/loader 下拉和已安装列表按内容签名更新，不再每 2 秒 Clear/重建丢失焦点
+- Widget：`OnNavigatedFrom` 停轮询并反注册 TargetChanged / VisibilityChanged / HostClient.Starting
+- Widget：状态下方的分辨率、兼容性、OptiPatcher 状态和实验功能移回主游戏卡片，不再藏在「更多设置」里
+- 网络：阻塞 async 的 4 处改为 `Task.Run + WaitAsync(20s)`，超时不再耗住消息处理、避免同步上下文死锁
+- FSR4：WHQL 签名须命中已知官方 SHA-256 白名单；24 小时快速路径 / 相同指纹路径先复验本地签名（加签名缓存）
+- 下载：OptiPatcher 缺 GitHub digest 时拒绝下载；REFramework 校验 release asset SHA-256 后才用
+- 解压：zip/7z 限制 20000 entries / 512MB 单文件 / 1GB 总展开量
+- 依赖：Microsoft.Gaming.XboxGameBar 固定 7.3.2607010，不再跟随 7.*
+
 ## 1.1.85 — 审查修复
 
 - 安全：自更新校验 `install.ps1` 哈希、证书指纹和 MSIX 签名者；版本 tag 严格白名单，尝试目录改为 GUID

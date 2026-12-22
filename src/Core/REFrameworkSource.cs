@@ -1,5 +1,7 @@
 using System.IO.Compression;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace RalFsrHelper.Core;
 
@@ -87,6 +89,15 @@ public static class REFrameworkSource
                 return cached;
             }
 
+            // The redirect only names the tag. Get the asset's GitHub-published SHA-256 before running any new DLL;
+            // if the API can't supply it (rate limit etc), keep the old cached build rather than accepting an unchecked one.
+            var expectedSha = await LatestZipDigestAsync(tag);
+            if (expectedSha is null)
+            {
+                Log.Warn($"REFramework {tag}: no SHA-256 digest from GitHub; keeping the cached build");
+                return cached;
+            }
+
             // Download and keep only dinput8.dll.
             var zipPath = Path.Combine(CacheDir, "REFramework.zip");
             using (var response = await Download.GetAsync(location, HttpCompletionOption.ResponseHeadersRead))
@@ -94,6 +105,15 @@ public static class REFrameworkSource
                 response.EnsureSuccessStatusCode();
                 await using var file = File.Create(zipPath);
                 await response.Content.CopyToAsync(file);
+            }
+            using (var zipStream = File.OpenRead(zipPath))
+            {
+                var actual = Convert.ToHexString(SHA256.HashData(zipStream));
+                if (!actual.Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(zipPath);
+                    throw new InvalidDataException($"REFramework.zip SHA-256 mismatch for {tag}");
+                }
             }
 
             var temp = DllPath + ".new";
@@ -118,6 +138,41 @@ public static class REFrameworkSource
         finally
         {
             Gate.Release();
+        }
+    }
+
+    private static async Task<string?> LatestZipDigestAsync(string tag)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"https://api.github.com/repos/praydog/REFramework-nightly/releases/tags/{Uri.EscapeDataString(tag)}");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var response = await Probe.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warn($"REFramework digest lookup: HTTP {(int)response.StatusCode}");
+                return null;
+            }
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (doc.RootElement.TryGetProperty("assets", out var assets))
+            {
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    if (!asset.TryGetProperty("name", out var n) ||
+                        !string.Equals(n.GetString(), "REFramework.zip", StringComparison.OrdinalIgnoreCase)) continue;
+                    var digest = asset.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
+                    return digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) && digest.Length == 71
+                        ? digest[7..].ToLowerInvariant()
+                        : null;
+                }
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"REFramework digest lookup failed: {ex.Message}");
+            return null;
         }
     }
 }

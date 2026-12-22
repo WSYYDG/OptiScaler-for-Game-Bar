@@ -147,7 +147,114 @@
 
                         <!-- 实验功能: OptiScaler features still being tried out. Closed unless one is on for this game. -->
                         
-                    <Border x:Name="AutoFixBanner" Visibility="Collapsed" Padding="10" CornerRadius="10" Background="{StaticResource GoodTintBrush}" BorderBrush="{StaticResource GoodLineBrush}" BorderThickness="1">
+                    <StackPanel x:Name="ScalePanel" Visibility="Collapsed" Spacing="6">
+                            <TextBlock Text="渲染分辨率" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            <Grid x:Name="ScaleChips" ColumnSpacing="6" />
+                        </StackPanel><StackPanel x:Name="ResolutionPanel" Visibility="Collapsed" Spacing="2">
+                            <Grid>
+                                <TextBlock Text="渲染" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="输出" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid>
+                                <TextBlock x:Name="RenderResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="OutputResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" HorizontalAlignment="Right" />
+                            </Grid>
+                            <ProgressBar x:Name="ResolutionBar" Minimum="0" Maximum="100" Height="6" Margin="0,6,0,0" Foreground="{StaticResource RalRedBrush}" Background="{StaticResource ChipBrush}" />
+                        </StackPanel><TextBlock x:Name="ResolutionText" FontSize="12" Foreground="{StaticResource MutedBrush}" Visibility="Collapsed" /><TextBlock x:Name="CompatText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><TextBlock x:Name="OptiPatcherStateText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><StackPanel x:Name="ExperimentalPanel" Visibility="Collapsed" Spacing="10">
+                            <Border Style="{StaticResource RowLine}" Margin="0,2,0,0" />
+                            <Button x:Name="ExperimentalToggle" Style="{StaticResource RowButton}" Padding="2,4" Click="ExperimentalToggle_Click">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="15" Foreground="{StaticResource WarnBrush}" />
+                                        <TextBlock Text="实验功能" FontSize="14" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ExperimentalChevron" Text="▸" HorizontalAlignment="Right" Foreground="{StaticResource MutedBrush}" />
+                                </Grid>
+                            </Button>
+
+                            <StackPanel x:Name="ExperimentalBody" Visibility="Collapsed" Spacing="10">
+                                <TextBlock x:Name="OwnFsrFgText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Text="此游戏自带 FSR 帧生成：在游戏画质设置里开启。" />
+
+                                <StackPanel x:Name="FgControls" Spacing="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="帧生成" FontSize="14" />
+                                            <TextBlock Text="重启游戏后生效。" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="FgSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgSwitch_Toggled" AutomationProperties.Name="帧生成" />
+                                    </Grid>
+                                    <!-- Shown while the running game started before the last change (OptiScaler reads these at launch) -->
+                                    <Border x:Name="FgRestartBanner" Visibility="Collapsed" Padding="12,10" CornerRadius="10" Background="{StaticResource WarnTintBrush}" BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="16" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="FgRestartText" Grid.Column="1" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="FgInputText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    <!-- This game's recommended settings (preset list), and OptiScaler's HUD 修复 warning -->
+                                    <TextBlock x:Name="FgPresetText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GoodTextBrush}" />
+                                    <TextBlock x:Name="FgHudFixWarning" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" />
+
+                                    <StackPanel x:Name="FgOptions" Spacing="10" Visibility="Collapsed">
+                                        <!-- 输出: FSR frame generation (default, more FPS) or XeSS (cleaner image) -->
+                                        <Grid x:Name="FgOutputChips" ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="FgFsrChip" Style="{StaticResource ChipButton}" Content="FSR（帧数更高）" Tag="fsrfg" Click="FgOutput_Click" />
+                                            <Button x:Name="FgXessChip" Grid.Column="1" Style="{StaticResource ChipButton}" Content="XeSS（画面更干净）" Tag="xefg" Click="FgOutput_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="FgXessText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" Text="XeSS 需要无边框全屏或窗口全屏，第一次还要多重启一次游戏。" />
+
+                                        <!-- 微调: OptiFG only (the other inputs bring the game's own HUD-less image) -->
+                                        <StackPanel x:Name="FgFineTune" Spacing="8">
+                                            <TextBlock Text="微调" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="HUD 修复" FontSize="14" VerticalAlignment="Center" />
+                                                <ToggleSwitch x:Name="FgHudFixSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgHudFix_Toggled" AutomationProperties.Name="HUD 修复" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="40" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="HUD 修复范围" FontSize="14" VerticalAlignment="Center" />
+                                                <Button x:Name="FgLimitDown" Grid.Column="1" Style="{StaticResource ChipButton}" Width="44" Content="−" Tag="-1" Click="FgLimit_Click" AutomationProperties.Name="减少 HUD 修复范围" />
+                                                <TextBlock x:Name="FgLimitText" Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
+                                                <Button x:Name="FgLimitUp" Grid.Column="3" Style="{StaticResource ChipButton}" Width="44" Content="+" Tag="1" Click="FgLimit_Click" AutomationProperties.Name="增加 HUD 修复范围" />
+                                            </Grid>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="立即捕获" FontSize="14" VerticalAlignment="Center" />
+                                                <ToggleSwitch x:Name="FgImmediateSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgImmediate_Toggled" AutomationProperties.Name="立即捕获" />
+                                            </Grid>
+                                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Text="菜单或字幕拖影时，可提高范围或开启“立即捕获”。关闭 RTSS，或在它的设置里开启 Use Microsoft Detours API hooking。改完重启游戏。" />
+                                        </StackPanel>
+                                        <Button x:Name="FgResetButton" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Background="{StaticResource ChipBrush}" BorderThickness="0" CornerRadius="8" Content="恢复推荐设置" Click="FgReset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                        <Border x:Name="AutoFixBanner" Visibility="Collapsed" Padding="10" CornerRadius="10" Background="{StaticResource GoodTintBrush}" BorderBrush="{StaticResource GoodLineBrush}" BorderThickness="1">
                             <TextBlock x:Name="AutoFixText" FontSize="13" TextWrapping="Wrap" />
                         </Border><StackPanel x:Name="GameActions" Spacing="8" Margin="0,2,0,0">
                             <Button x:Name="PrimaryButton" Style="{StaticResource BigActionButton}" Click="Primary_Click">
@@ -289,112 +396,6 @@
                             </StackPanel>
                             <TextBlock x:Name="VersionsFolderText" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                             <Button x:Name="AddOptiVersionButton" Style="{StaticResource RowButton}" Click="AddOptiVersion_Click" Content="添加 OptiScaler 版本…（zip / 7z / 文件夹）" FontSize="13" Margin="0,4,0,0" />
-                        </StackPanel><StackPanel x:Name="ScalePanel" Visibility="Collapsed" Spacing="6">
-                            <TextBlock Text="渲染分辨率" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                            <Grid x:Name="ScaleChips" ColumnSpacing="6" />
-                        </StackPanel><StackPanel x:Name="ResolutionPanel" Visibility="Collapsed" Spacing="2">
-                            <Grid>
-                                <TextBlock Text="渲染" FontSize="11" Foreground="{StaticResource MutedBrush}" />
-                                <TextBlock Text="输出" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
-                            </Grid>
-                            <Grid>
-                                <TextBlock x:Name="RenderResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
-                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" />
-                                <TextBlock x:Name="OutputResText" FontFamily="{StaticResource DisplayFont}" FontSize="16" HorizontalAlignment="Right" />
-                            </Grid>
-                            <ProgressBar x:Name="ResolutionBar" Minimum="0" Maximum="100" Height="6" Margin="0,6,0,0" Foreground="{StaticResource RalRedBrush}" Background="{StaticResource ChipBrush}" />
-                        </StackPanel><TextBlock x:Name="ResolutionText" FontSize="12" Foreground="{StaticResource MutedBrush}" Visibility="Collapsed" /><TextBlock x:Name="CompatText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><TextBlock x:Name="OptiPatcherStateText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" /><StackPanel x:Name="ExperimentalPanel" Visibility="Collapsed" Spacing="10">
-                            <Border Style="{StaticResource RowLine}" Margin="0,2,0,0" />
-                            <Button x:Name="ExperimentalToggle" Style="{StaticResource RowButton}" Padding="2,4" Click="ExperimentalToggle_Click">
-                                <Grid>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="15" Foreground="{StaticResource WarnBrush}" />
-                                        <TextBlock Text="实验功能" FontSize="14" FontWeight="SemiBold" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ExperimentalChevron" Text="▸" HorizontalAlignment="Right" Foreground="{StaticResource MutedBrush}" />
-                                </Grid>
-                            </Button>
-
-                            <StackPanel x:Name="ExperimentalBody" Visibility="Collapsed" Spacing="10">
-                                <TextBlock x:Name="OwnFsrFgText" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" Text="此游戏自带 FSR 帧生成：在游戏画质设置里开启。" />
-
-                                <StackPanel x:Name="FgControls" Spacing="10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="帧生成" FontSize="14" />
-                                            <TextBlock Text="重启游戏后生效。" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <ToggleSwitch x:Name="FgSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgSwitch_Toggled" AutomationProperties.Name="帧生成" />
-                                    </Grid>
-                                    <!-- Shown while the running game started before the last change (OptiScaler reads these at launch) -->
-                                    <Border x:Name="FgRestartBanner" Visibility="Collapsed" Padding="12,10" CornerRadius="10" Background="{StaticResource WarnTintBrush}" BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon FontFamily="{StaticResource IconFont}" Glyph="" FontSize="16" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="FgRestartText" Grid.Column="1" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                    <TextBlock x:Name="FgInputText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
-                                    <!-- This game's recommended settings (preset list), and OptiScaler's HUD 修复 warning -->
-                                    <TextBlock x:Name="FgPresetText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GoodTextBrush}" />
-                                    <TextBlock x:Name="FgHudFixWarning" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" />
-
-                                    <StackPanel x:Name="FgOptions" Spacing="10" Visibility="Collapsed">
-                                        <!-- 输出: FSR frame generation (default, more FPS) or XeSS (cleaner image) -->
-                                        <Grid x:Name="FgOutputChips" ColumnSpacing="6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Button x:Name="FgFsrChip" Style="{StaticResource ChipButton}" Content="FSR（帧数更高）" Tag="fsrfg" Click="FgOutput_Click" />
-                                            <Button x:Name="FgXessChip" Grid.Column="1" Style="{StaticResource ChipButton}" Content="XeSS（画面更干净）" Tag="xefg" Click="FgOutput_Click" />
-                                        </Grid>
-                                        <TextBlock x:Name="FgXessText" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource WarnTextBrush}" Text="XeSS 需要无边框全屏或窗口全屏，第一次还要多重启一次游戏。" />
-
-                                        <!-- 微调: OptiFG only (the other inputs bring the game's own HUD-less image) -->
-                                        <StackPanel x:Name="FgFineTune" Spacing="8">
-                                            <TextBlock Text="微调" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="HUD 修复" FontSize="14" VerticalAlignment="Center" />
-                                                <ToggleSwitch x:Name="FgHudFixSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgHudFix_Toggled" AutomationProperties.Name="HUD 修复" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="40" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="HUD 修复范围" FontSize="14" VerticalAlignment="Center" />
-                                                <Button x:Name="FgLimitDown" Grid.Column="1" Style="{StaticResource ChipButton}" Width="44" Content="−" Tag="-1" Click="FgLimit_Click" AutomationProperties.Name="减少 HUD 修复范围" />
-                                                <TextBlock x:Name="FgLimitText" Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource DisplayFont}" FontSize="16" />
-                                                <Button x:Name="FgLimitUp" Grid.Column="3" Style="{StaticResource ChipButton}" Width="44" Content="+" Tag="1" Click="FgLimit_Click" AutomationProperties.Name="增加 HUD 修复范围" />
-                                            </Grid>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="立即捕获" FontSize="14" VerticalAlignment="Center" />
-                                                <ToggleSwitch x:Name="FgImmediateSwitch" Grid.Column="1" Style="{StaticResource RowSwitch}" Toggled="FgImmediate_Toggled" AutomationProperties.Name="立即捕获" />
-                                            </Grid>
-                                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Text="菜单或字幕拖影时，可提高范围或开启“立即捕获”。关闭 RTSS，或在它的设置里开启 Use Microsoft Detours API hooking。改完重启游戏。" />
-                                        </StackPanel>
-                                        <Button x:Name="FgResetButton" Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch" Background="{StaticResource ChipBrush}" BorderThickness="0" CornerRadius="8" Content="恢复推荐设置" Click="FgReset_Click" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </StackPanel>
                         </StackPanel></StackPanel><Border x:Name="ActiveBadge" Visibility="Collapsed" Padding="12,10" CornerRadius="10" BorderThickness="1">
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>

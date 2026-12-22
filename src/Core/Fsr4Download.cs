@@ -66,7 +66,8 @@ public static class Fsr4Download
         AppPaths.Ensure();
         var dx12 = Path.Combine(AppPaths.Fsr4Dir, InstallConfig.Dx12Fsr4File);
         var haveFiles = File.Exists(dx12);
-        if (haveFiles && !force && DateTime.UtcNow - ReadTime(CheckPath) < CheckInterval) return new Result(false, null);
+        if (haveFiles && !force && DateTime.UtcNow - ReadTime(CheckPath) < CheckInterval && LocalStillValid())
+            return new Result(false, null);
 
         var temp = Path.Combine(Path.GetTempPath(), "RalFsr4Download");
         var recorded = ReadText(StatePath);
@@ -80,7 +81,7 @@ public static class Fsr4Download
                 {
                     // Cheap fingerprint first: if it matches what we already have, there's nothing to download.
                     var (fingerprint, sizes) = await FingerprintAsync(source, ct);
-                    if (haveFiles && fingerprint == recorded)
+                    if (haveFiles && fingerprint == recorded && LocalStillValid())
                     {
                         WriteText(CheckPath, DateTime.UtcNow.ToString("o"));
                         return new Result(false, null);
@@ -254,6 +255,19 @@ public static class Fsr4Download
 
     private static DateTime ReadTime(string path) =>
         DateTime.TryParse(ReadText(path), null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : DateTime.MinValue;
+
+    /// <summary>The 24 h "unchanged" shortcut is only valid while the local files still pass the same AMD checks.</summary>
+    private static bool LocalStillValid()
+    {
+        try
+        {
+            return Checks(AppPaths.Fsr4Dir).Any(f => f.Name == InstallConfig.Dx12Fsr4File);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static void WriteText(string path, string text)
     {

@@ -38,6 +38,9 @@ namespace RalFsr.Widget
         private bool _busy;
         private readonly SemaphoreSlim _refreshGate = new SemaphoreSlim(1, 1);
         private int _stateSeq;
+        private string _optiVersionsSig;
+        private string _loaderChoicesSig;
+        private string _installedSig;
         private int _installedCount;
         private bool _installedExpanded;
         private bool _suppressVersionEvent;
@@ -79,7 +82,7 @@ namespace RalFsr.Widget
                 {
                     // Lets Game Bar tell us the current game's name. Optional: the helper finds the game either way.
                     _tracker = new XboxGameBarAppTargetTracker(_widget);
-                    _tracker.TargetChanged += async (s, a) => await RunOnUi(() => RefreshAsync(quiet: true));
+                    _tracker.TargetChanged += OnTargetChanged;
                 }
                 catch (Exception)
                 {
@@ -90,21 +93,39 @@ namespace RalFsr.Widget
             PageScroll.BringIntoViewRequested += PageScroll_BringIntoViewRequested;
 
             // While the helper is being retried (right after an update, for example), say so instead of looking stuck.
-            HostClient.Starting += async (_, attempt) =>
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                    StatusText.Text = $"正在启动助手（第 {attempt}/3 次）…");
+            HostClient.Starting += OnHostStarting;
 
-            Window.Current.VisibilityChanged += async (s, a) =>
-            {
-                if (!a.Visible) return;
-                await TellHelperWidgetOpenedAsync();
-                await RefreshAsync(quiet: true);
-                FocusTop();
-            };
+            Window.Current.VisibilityChanged += OnWindowVisibilityChanged;
 
             await TellHelperWidgetOpenedAsync();
             await RefreshAsync(quiet: false);
 
+            FocusTop();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            _poll.Stop();
+            PageScroll.BringIntoViewRequested -= PageScroll_BringIntoViewRequested;
+            HostClient.Starting -= OnHostStarting;
+            Window.Current.VisibilityChanged -= OnWindowVisibilityChanged;
+            if (_tracker != null) _tracker.TargetChanged -= OnTargetChanged;
+            base.OnNavigatedFrom(e);
+        }
+
+        private async void OnTargetChanged(object sender, object args) =>
+            await RunOnUi(() => RefreshAsync(quiet: true));
+
+        private async void OnHostStarting(object sender, int attempt) =>
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                StatusText.Text = $"正在启动助手（第 {attempt}/3 次）…");
+
+        private async void OnWindowVisibilityChanged(object sender, object args)
+        {
+            var visibility = args as Windows.UI.Core.VisibilityChangedEventArgs;
+            if (visibility != null && !visibility.Visible) return;
+            await TellHelperWidgetOpenedAsync();
+            await RefreshAsync(quiet: true);
             FocusTop();
         }
 
@@ -196,18 +217,32 @@ namespace RalFsr.Widget
             _setupReady = optiReady && (_installMode == "standard" || fsr4Ready);
 
             _suppressVersionEvent = true;
-            OptiVersionCombo.Items.Clear();
             var versions = Json.Arr(opti, "versions");
             var selectedBuild = Json.Str(opti, "build");
-            var selectedIndex = -1;
+            var versionParts = new List<string>();
             foreach (var item in versions)
             {
                 if (item.ValueType != JsonValueType.Object) continue;
                 var option = item.GetObject();
-                var build = Json.Str(option, "build");
-                var comboItem = new ComboBoxItem { Content = Json.Str(option, "label", build), Tag = build };
-                OptiVersionCombo.Items.Add(comboItem);
-                if (build == selectedBuild) selectedIndex = OptiVersionCombo.Items.Count - 1;
+                versionParts.Add(Json.Str(option, "build") + "\u001f" + Json.Str(option, "label"));
+            }
+            var versionSig = string.Join("\u001e", versionParts);
+            if (versionSig != _optiVersionsSig)
+            {
+                _optiVersionsSig = versionSig;
+                OptiVersionCombo.Items.Clear();
+                foreach (var item in versions)
+                {
+                    if (item.ValueType != JsonValueType.Object) continue;
+                    var option = item.GetObject();
+                    var build = Json.Str(option, "build");
+                    OptiVersionCombo.Items.Add(new ComboBoxItem { Content = Json.Str(option, "label", build), Tag = build });
+                }
+            }
+            var selectedIndex = -1;
+            for (var i = 0; i < OptiVersionCombo.Items.Count; i++)
+            {
+                if ((OptiVersionCombo.Items[i] as ComboBoxItem)?.Tag as string == selectedBuild) { selectedIndex = i; break; }
             }
             OptiVersionCombo.SelectedIndex = selectedIndex;
             OptiVersionCombo.IsEnabled = versions.Count > 0;
@@ -423,23 +458,41 @@ namespace RalFsr.Widget
                 current = _loaderChoice;
 
             _suppressLoaderEvent = true;
-            LoaderCombo.Items.Clear();
-            var selectedIndex = -1;
+            var sigParts = new List<string>();
             foreach (var item in choices)
             {
                 if (item.ValueType != JsonValueType.Object) continue;
                 var option = item.GetObject();
-                var name = Json.Str(option, "name");
-                var available = Json.Bool(option, "available");
-                var comboItem = new ComboBoxItem
+                sigParts.Add(Json.Str(option, "name") + "\u001f" + Json.Bool(option, "available"));
+            }
+            var sig = string.Join("\u001e", sigParts);
+            if (sig != _loaderChoicesSig)
+            {
+                _loaderChoicesSig = sig;
+                LoaderCombo.Items.Clear();
+                foreach (var item in choices)
                 {
-                    Content = available ? name : name + "（已被占用）",
-                    Tag = name,
-                    IsEnabled = available,
-                };
-                LoaderCombo.Items.Add(comboItem);
-                if (available && name.Equals(current, StringComparison.OrdinalIgnoreCase))
-                    selectedIndex = LoaderCombo.Items.Count - 1;
+                    if (item.ValueType != JsonValueType.Object) continue;
+                    var option = item.GetObject();
+                    var name = Json.Str(option, "name");
+                    var available = Json.Bool(option, "available");
+                    LoaderCombo.Items.Add(new ComboBoxItem
+                    {
+                        Content = available ? name : name + "（已被占用）",
+                        Tag = name,
+                        IsEnabled = available,
+                    });
+                }
+            }
+            var selectedIndex = -1;
+            for (var i = 0; i < LoaderCombo.Items.Count; i++)
+            {
+                var item = LoaderCombo.Items[i] as ComboBoxItem;
+                if (item?.IsEnabled == true && (item.Tag as string)?.Equals(current, StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    selectedIndex = i;
+                    break;
+                }
             }
             if (selectedIndex < 0)
             {
@@ -819,6 +872,19 @@ namespace RalFsr.Widget
 
         private void RenderInstalled(JsonArray installed)
         {
+            var sigParts = new List<string>();
+            foreach (var item in installed)
+            {
+                if (item.ValueType != JsonValueType.Object) continue;
+                var o = item.GetObject();
+                sigParts.Add(Json.Str(o, "name") + "\u001f" + Json.Str(o, "exeDir") + "\u001f" +
+                             Json.Str(o, "build") + "\u001f" + Json.Bool(o, "running") + "\u001f" +
+                             Json.Bool(o, "outdated") + "\u001f" + InstalledNote(o));
+            }
+            var installedSig = string.Join("\u001e", sigParts);
+            if (installedSig == _installedSig) return;
+            _installedSig = installedSig;
+
             var rows = new List<InstalledRow>();
             foreach (var item in installed)
             {

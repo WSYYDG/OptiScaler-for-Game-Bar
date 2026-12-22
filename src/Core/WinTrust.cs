@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace RalFsrHelper.Core;
@@ -23,7 +25,38 @@ public static class WinTrust
 {
     private const string WhqlSigner = "Microsoft Windows Hardware Compatibility Publisher";
 
+    // WHQL's signing subject is shared by every hardware vendor and CompanyName is just version-resource text, so
+    // neither proves AMD authorship. For WHQL files we also require a hash from the official FSR 4.1.2 driver.
+    private static readonly HashSet<string> KnownAmdWhqlSha256 = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3", // amdxcffx64.dll 2.4.0.4370
+        "80e761f7c8c0ec8ead7b321df01911baaf917defae51388d29eaecb1d6bc58bd", // amdvkffx64.dll 2.4.0.4370
+    };
+
+    private static readonly ConcurrentDictionary<string, (long Length, long Ticks, SignatureCheck Result)> Cache =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static SignatureCheck Check(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return SignatureCheck.NotVerified;
+            if (Cache.TryGetValue(info.FullName, out var hit) &&
+                hit.Length == info.Length && hit.Ticks == info.LastWriteTimeUtc.Ticks)
+                return hit.Result;
+
+            var result = CheckUncached(path);
+            Cache[info.FullName] = (info.Length, info.LastWriteTimeUtc.Ticks, result);
+            return result;
+        }
+        catch
+        {
+            return SignatureCheck.NotVerified;
+        }
+    }
+
+    private static SignatureCheck CheckUncached(string path)
     {
         if (!Verify(path)) return SignatureCheck.NotVerified;
         try
@@ -35,9 +68,8 @@ public static class WinTrust
                 return SignatureCheck.AmdVerified;
 
             // WHQL-signed driver file: the signature proves the file is untouched, the version info names AMD.
-            var company = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).CompanyName ?? "";
             if (cert.Subject.Contains(WhqlSigner, StringComparison.OrdinalIgnoreCase) &&
-                company.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase))
+                KnownAmdWhqlSha256.Contains(Sha256(path)))
                 return SignatureCheck.AmdVerified;
 
             return SignatureCheck.OtherPublisher;
@@ -46,6 +78,12 @@ public static class WinTrust
         {
             return SignatureCheck.NotVerified;
         }
+    }
+
+    private static string Sha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     private static readonly Guid GenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");

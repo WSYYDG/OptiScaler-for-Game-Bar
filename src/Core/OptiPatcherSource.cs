@@ -240,8 +240,9 @@ public static class OptiPatcherSource
         var bytes = await http.GetByteArrayAsync(release.Url);
         if (bytes.Length != release.Size)
             throw new InvalidDataException($"OptiPatcher {release.Tag} is {bytes.Length} bytes, expected {release.Size}");
-        if (release.Sha256 is { } expected &&
-            !Convert.ToHexString(SHA256.HashData(bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (release.Sha256 is not { Length: 64 } expected)
+            throw new InvalidDataException($"OptiPatcher {release.Tag} has no SHA-256 digest; refusing the download");
+        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"OptiPatcher {release.Tag} doesn't match GitHub's SHA-256");
         if (bytes.Length < 2 || bytes[0] != (byte)'M' || bytes[1] != (byte)'Z')
             throw new InvalidDataException("OptiPatcher's download isn't a Windows plugin");
