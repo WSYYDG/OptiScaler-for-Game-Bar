@@ -1,4 +1,4 @@
-# Wrapper for a manual install. install.ps1 sits inside the extracted folder, and its first-run
+﻿# Wrapper for a manual install. install.ps1 sits inside the extracted folder, and its first-run
 # certificate command interpolates that folder into a PowerShell command. A folder name with an
 # apostrophe breaks that quoting (and can close the quote). install.ps1 is pinned by the widget's
 # self-updater, so copy to a quote-free temp folder instead of changing the pinned script.

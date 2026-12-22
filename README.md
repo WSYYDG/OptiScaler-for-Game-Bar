@@ -29,7 +29,7 @@
 **要求：** Windows 11、Xbox Game Bar、AMD Radeon 或 NVIDIA 显卡。
 
 > [!IMPORTANT]
-> **旧版首次升级要手动装一次：** 1.1.85–1.1.93 固定的 `install.ps1` 哈希已经过期，旧端会拒绝直接升级到 1.1.95。请下载本页 zip，手动双击一次 `Install.cmd`；之后自动更新恢复。
+> **旧版首次升级要手动装一次：** 1.1.85–1.1.93 固定的 `install.ps1` 哈希已经过期，旧端会拒绝直接升级到 1.1.96。请下载本页 zip，手动双击一次 `Install.cmd`；之后自动更新恢复。
 
 ## ✨ 能做什么
 
@@ -153,8 +153,10 @@ OptiPatcher 是 OptiScaler 的 ASI 插件，用来在部分游戏里让 AMD 显�
 dotnet test tests\RalFsr.Tests\RalFsr.Tests.csproj -c Release
 
 # 打包（生成 dist\FSR4Lite_x64.zip）
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.95
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.96
 ```
+
+打包开始时会用 Windows PowerShell 5.1 检查仓库里所有 `.ps1` 的语法（`scripts\check-ps51.ps1`），解析失败就直接停下。
 
 目录：
 

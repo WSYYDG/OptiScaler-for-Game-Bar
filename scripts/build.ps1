@@ -17,7 +17,7 @@
 param(
     [string]$Configuration = 'Release',
 
-    # Release version, e.g. 1.1.95. Written into the package manifest.
+    # Release version, e.g. 1.1.96. Written into the package manifest.
     [string]$Version,
 
     # Fail instead of creating a certificate (optional, for reusing one certificate across releases).
@@ -37,6 +37,10 @@ $subject = 'CN=ROG Ally Life'
 
 function Step($text) { Write-Host "`n> $text" -ForegroundColor Cyan }
 
+Step 'Checking Windows PowerShell 5.1 script parsing'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-ps51.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell 5.1 parser check failed.' }
+
 if ($Version) {
     Step "Setting version $Version"
     $parts = $Version.Split('.')
@@ -45,7 +49,7 @@ if ($Version) {
     $manifestPath = Join-Path $widgetDir 'Package.appxmanifest'
     $manifest = Get-Content $manifestPath -Raw -Encoding UTF8
     $manifest = $manifest -replace '(<Identity [^>]*Version=")[^"]+(")', "`${1}$full`${2}"
-    Set-Content -Path $manifestPath -Value $manifest -Encoding UTF8
+    [System.IO.File]::WriteAllText($manifestPath, $manifest, [System.Text.UTF8Encoding]::new($false))
 }
 
 Step 'Publishing the helper'

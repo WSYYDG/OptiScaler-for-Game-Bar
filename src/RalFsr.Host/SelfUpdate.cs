@@ -21,7 +21,7 @@ public static class SelfUpdate
 {
     public const string Repo = "WSYYDG/OptiScaler-for-Game-Bar";
     private const string LatestUrl = "https://github.com/" + Repo + "/releases/latest";
-    // Pinned from the 1.1.94 install.ps1 (unchanged in 1.1.95). Every automatic update must carry this exact installer and signer certificate.
+    // Pinned from the 1.1.94 install.ps1 (unchanged in 1.1.95 and 1.1.96). Every automatic update must carry this exact installer and signer certificate.
     // Rebuilds with a new certificate must ship a new widget build with the new fingerprint, never trust an arbitrary
     // one from the downloaded zip.
     private const string ExpectedInstallerSha256 = "d752341cc213fc111858dce99decfeb0a4bdbe087e3751fba03a465fa2c57c00";

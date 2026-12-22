@@ -2,6 +2,12 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.96 — 修好 Windows PowerShell 5.1 手动安装
+
+- 修：1.1.95 给 `install-safe.ps1` 加的中文错误信息没有 UTF-8 BOM。Windows PowerShell 5.1 会按 ANSI 代码页读取无 BOM 的脚本，中文 Windows 上会变成 ParserError，手动入口连 UAC 都到不了。现在该文件带 UTF-8 BOM，5.1 可正常解析
+- `install.ps1` 没有改，自更新固定的 install.ps1 哈希仍一致
+- 防漏：`build.ps1` 在开始前用 Windows PowerShell 5.1 的 `Parser.ParseFile` 检查仓库内全部 `.ps1`；新增回归测试。125/125 通过
+
 ## 1.1.95 — 最终审查收尾
 
 - 正确性：立即更新/重装成功后会清掉旧的 pending，避免 watcher 把刚升到的版本改回排队版本；自动更新关闭时，REFramework 下载失败也可在下次打开小组件时补装，并修正 Insert 菜单快捷键；Vulkan 游戏排队时不再把图形 API 记成 DX12；`Reinstall` 恢复手动版后重新接管的分支补回标准诊断日志/Lite 收尾
