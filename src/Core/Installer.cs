@@ -623,6 +623,9 @@ public static class Installer
 
     private static void AutoOptiPatcher(GameScan scan, OptiPackage opti, string exeDir, InstallManifest manifest)
     {
+        // OptiPatcher's job is to expose DLSS on AMD. NVIDIA already has DLSS, so never add it there (even if the
+        // OptiPatcher preset is "on" or the compatibility list marks ✨).
+        if (scan.IsNvidia) return;
         var choice = (AppSettings.Load().PresetOptiPatcher ?? "auto").Trim().ToLowerInvariant();
         if (choice == "off")
         {

@@ -31,6 +31,7 @@ namespace RalFsr.Widget
         private string _antiCheatName = "";
         private string _installedMode = "standard";
         private bool _deviceSupported;
+        private bool _deviceNvidia;
         private string _gameBarHint = "按 Win+G 打开 Game Bar";
         private bool _setupReady;
         private bool _suppressOverlayEvent;
@@ -202,6 +203,7 @@ namespace RalFsr.Widget
             var device = Json.Obj(state, "device");
             DeviceText.Text = Json.Str(device, "summary");
             _deviceSupported = Json.Bool(device, "supported");
+            _deviceNvidia = Json.Bool(device, "nvidia");
             _gameBarHint = Json.Str(device, "gameBarHint", "按 Win+G 打开 Game Bar");
             // Shown for notes (official driver, experimental) as well as for unsupported devices.
             DeviceBanner.Visibility = Json.Bool(device, "showNote") ? Visibility.Visible : Visibility.Collapsed;
@@ -214,7 +216,15 @@ namespace RalFsr.Widget
             var optiReady = Json.Bool(opti, "ready");
             var fsr4Ready = Json.Bool(fsr4, "ready");
             var optiBusy = Json.Bool(opti, "busy");
-            _setupReady = optiReady && (_installMode == "standard" || fsr4Ready);
+            _setupReady = optiReady && (_installMode == "standard" || (fsr4Ready && !_deviceNvidia));
+            if (InstallModeCombo.Items.Count > 1)
+            {
+                foreach (var entry in InstallModeCombo.Items)
+                {
+                    if ((entry as ComboBoxItem)?.Tag as string == "lite")
+                        (entry as ComboBoxItem).IsEnabled = !_deviceNvidia;
+                }
+            }
 
             _suppressVersionEvent = true;
             var versions = Json.Arr(opti, "versions");
@@ -255,7 +265,9 @@ namespace RalFsr.Widget
             OptiText.Text = (optiReady && !optiBusy ? "就绪：" : "") + Json.Str(opti, "status", "正在获取 OptiScaler…");
             var fsr4Status = Json.Str(fsr4, "status");
             var fsr4Busy = Json.Bool(fsr4, "busy");
-            if (fsr4Busy && !string.IsNullOrEmpty(fsr4Status))
+            if (_deviceNvidia)
+                Fsr4Text.Text = "NVIDIA 显卡用标准模式即可，不需要 FSR 4.1.2 Lite 文件。";
+            else if (fsr4Busy && !string.IsNullOrEmpty(fsr4Status))
                 Fsr4Text.Text = fsr4Status; // download progress
             else if (fsr4Ready)
                 Fsr4Text.Text = "就绪：OptiScaler 文件 " + Json.Str(fsr4, "version") +
@@ -266,7 +278,7 @@ namespace RalFsr.Widget
                     : fsr4Status;
 
             // The manual import is a fallback: only offer it when the files aren't there and the download isn't running.
-            ImportButton.Visibility = !fsr4Ready && !fsr4Busy
+            ImportButton.Visibility = !_deviceNvidia && !fsr4Ready && !fsr4Busy
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -818,7 +830,8 @@ namespace RalFsr.Widget
             var preset = Json.Str(op, "preset", "auto");
 
             string text;
-            if (!listLoaded) text = "OptiPatcher：兼容名单还没加载完，稍后刷新。";
+            if (!Json.Bool(op, "applicable")) text = "OptiPatcher：NVIDIA 显卡自带 DLSS，不需要安装。";
+            else if (!listLoaded) text = "OptiPatcher：兼容名单还没加载完，稍后刷新。";
             else if (supported) text = "OptiPatcher：兼容名单已确认支持。";
             else if (listed) text = "OptiPatcher：兼容名单有这款，但没有标记 OptiPatcher。";
             else text = "OptiPatcher：兼容名单里没找到这款。";

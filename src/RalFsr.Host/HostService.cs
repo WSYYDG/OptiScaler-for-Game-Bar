@@ -251,6 +251,7 @@ public sealed class HostService
             {
                 summary = _device.Summary,
                 supported = _device.CanInstall,
+                nvidia = _device.IsNvidia,
                 showNote = _device.Support != DeviceSupport.Supported && !NoteHidden,
                 // Informational notes (official driver, experimental) can be hidden; "needs AMD graphics" can't.
                 canHideNote = _device.CanInstall,
@@ -411,6 +412,7 @@ public sealed class HostService
                 installed = manifest?.OptiPatcherVersion ?? "",
                 present = File.Exists(Path.Combine(exeDir, Installer.OptiPatcherRel(exeDir))),
                 preset = _settings.PresetOptiPatcher,
+                applicable = !scan.IsNvidia,
             },
             source = scan.Game.SourceLabel,
             exeDir,
@@ -599,6 +601,7 @@ public sealed class HostService
         };
 
         var scan = GameAnalyzer.Analyze(entry);
+        scan.IsNvidia = _device.IsNvidia;
         lock (_scanCache) _scanCache[exeDir] = (scan, DateTime.Now);
         return scan;
     }
@@ -646,7 +649,8 @@ public sealed class HostService
     }
 
     private static string OptiPatcherText(GameScan s, CompatEntry? compat) =>
-        GameScan.OptiPatcherTip(s.State, s.Upscalers, compat?.OptiPatcher == true, s.Manifest?.OptiPatcherVersion.Length > 0);
+        s.IsNvidia ? "" : GameScan.OptiPatcherTip(s.State, s.Upscalers, compat?.OptiPatcher == true,
+            s.Manifest?.OptiPatcherVersion.Length > 0);
 
     /// <summary>One line on the game card: the upscaler inputs that work, or a warning for "not working" entries.</summary>
     private static string CompatText(CompatEntry e) => e.Status switch
@@ -1017,6 +1021,7 @@ public sealed class HostService
         if (_opti is null) return Fail("还没选 OptiScaler 版本。请先把完整包放进版本库并选一个。");
         var fsr4 = Fsr4Library.Load();
         if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
+        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
 
         GameScan? scan;
         lock (_seen) _seen.TryGetValue(exeDir, out scan);
@@ -1102,6 +1107,7 @@ public sealed class HostService
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
         var fsr4 = Fsr4Library.Load();
         if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
+        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
 
         if (ForegroundGame.AnyRunningFrom(exeDir))
         {
@@ -1166,6 +1172,7 @@ public sealed class HostService
         if (string.IsNullOrWhiteSpace(mode)) mode = manifest.InstallMode;
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
         if (!standard && !Fsr4Library.Load().IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
+        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
 
         var sameMode = standard == manifest.InstallMode.Equals("standard", StringComparison.OrdinalIgnoreCase);
         if (!sameMode) return Reinstall(exeDir, mode);
@@ -1207,6 +1214,7 @@ public sealed class HostService
         var standard = string.Equals(mode, "standard", StringComparison.OrdinalIgnoreCase);
         var fsr4 = Fsr4Library.Load();
         if (!standard && !fsr4.IsUsable) return Fail("请先导入 FSR 4.1.2 文件。");
+        if (!standard && _device.IsNvidia) return Fail("NVIDIA 显卡请用「标准模式」安装；FSR 4.1.2 Lite 仅适用于 AMD Radeon。");
 
         GameScan? scan;
         lock (_seen) _seen.TryGetValue(exeDir, out scan);
@@ -1245,6 +1253,7 @@ public sealed class HostService
         Forget(exeDir);
 
         var refreshed = GameAnalyzer.Analyze(scan.Game);
+        refreshed.IsNvidia = _device.IsNvidia;
         lock (_seen) _seen[exeDir] = refreshed;
         lock (_scanCache) _scanCache[exeDir] = (refreshed, DateTime.Now);
         if (refreshed.State == GameState.ManualOptiScaler)
@@ -1529,6 +1538,7 @@ public sealed class HostService
     /// </summary>
     private void RefreshOptiPatcher(string dir)
     {
+        if (_device.IsNvidia) return;
         var choice = (_settings.PresetOptiPatcher ?? "auto").Trim().ToLowerInvariant();
         if (choice == "off") return;
         var m = InstallManifest.TryLoad(dir);

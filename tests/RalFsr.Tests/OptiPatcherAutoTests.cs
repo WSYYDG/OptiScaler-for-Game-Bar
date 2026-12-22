@@ -57,4 +57,16 @@ public class OptiPatcherAutoTests
         };
         Assert.False(GameScan.NeedsOptiPatcher(scan));
     }
+
+    [Fact]
+    public void An_nvidia_game_never_needs_OptiPatcher()
+    {
+        var scan = new GameScan
+        {
+            Game = new GameEntry(GameSource.Manual, "patcher-auto-nvidia", "DLSS Only Game", "."),
+            Upscalers = new List<string> { "DLSS" },
+            IsNvidia = true,
+        };
+        Assert.False(GameScan.NeedsOptiPatcher(scan));
+    }
 }

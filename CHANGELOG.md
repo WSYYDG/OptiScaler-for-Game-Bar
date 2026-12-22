@@ -2,6 +2,15 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.88 — NVIDIA 显卡支持（标准模式）
+
+- `DeviceCheck` 识别 NVIDIA 显卡（GeForce/RTX/Quadro），不再判 Unsupported，可用「标准模式」安装 OptiScaler
+- **FSR 4.1.2 Lite 仍仅限 AMD**：NVIDIA 上 Lite 模式选项禁用，Host 也拒绝 Lite 安装/接管/重装
+- NVIDIA 上 **不自动安装 OptiPatcher**（OptiPatcher 用来在 AMD 上开 DLSS），状态行提示“自带 DLSS，不需要”
+- NVIDIA 的 FSR4 文件区域改为“不需要 FSR4 Lite 文件”，隐藏 FSR4 导入按钮
+- README 更新：AMD 完整支持 / NVIDIA 标准模式 / Intel 不做
+- 新增 DeviceCheck + OptiPatcher NVIDIA 测试，99/99 通过
+
 ## 1.1.87 — 所有安装模式都能看分辨率，开放帧生成面板
 
 - standard 模式也会自动打开 OptiScaler 日志（LogToFile=true / LogLevel=2），主卡片能看到渲染↔输出分辨率

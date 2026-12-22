@@ -13,6 +13,9 @@ public enum DeviceSupport
     /// <summary>AMD RDNA 2 graphics (Steam Deck, 6000-series APUs; not the Z2 A or Z2 Go, which are Supported). Lite runs; the GPU may not gain FPS.</summary>
     Experimental,
 
+    /// <summary>NVIDIA graphics: use standard OptiScaler mode; FSR 4.1.2 Lite is AMD-only.</summary>
+    Nvidia,
+
     /// <summary>No AMD Radeon graphics (Intel, NVIDIA). FSR 4's INT8 models need an AMD GPU.</summary>
     Unsupported,
 }
@@ -21,6 +24,7 @@ public sealed record DeviceInfo(string Model, string Cpu, string Gpu, DeviceSupp
 {
     public string Summary => $"{Model} · {Cpu}";
     public bool CanInstall => Support != DeviceSupport.Unsupported;
+    public bool IsNvidia => Support == DeviceSupport.Nvidia;
 
     /// <summary>How to open Game Bar on this handheld, for the widget's hints.</summary>
     public string GameBarHint => IsAsus ? "按 Armoury Crate 键打开 Game Bar" : "按 Win+G 打开 Game Bar";
@@ -65,11 +69,19 @@ public static class DeviceCheck
         var isAsus = maker.Contains("ASUS", StringComparison.OrdinalIgnoreCase);
         // Some AMD chips report "AMD Custom GPU 0405" (ROG Xbox Ally, Steam Deck) rather than "Radeon".
         var amdGraphics = g.Contains("radeon") || g.Contains("amd");
+        var nvidiaGraphics = g.Contains("nvidia") || g.Contains("geforce") || g.Contains("quadro");
+
+        if (nvidiaGraphics)
+        {
+            return new DeviceInfo(model, cpu, gpu, DeviceSupport.Nvidia,
+                "检测到 NVIDIA 显卡：请用「标准模式」安装 OptiScaler；FSR 4.1.2 Lite 只适用于 AMD 显卡。",
+                isAsus);
+        }
 
         if (!amdGraphics)
         {
             return new DeviceInfo(model, cpu, gpu, DeviceSupport.Unsupported,
-                "OptiScaler 需要 AMD Radeon 显卡。这台设备用的不是 AMD 显卡，安装已关闭。",
+                "这台设备不是 AMD Radeon 或 NVIDIA 显卡，暂不支持（Intel 不做）。安装已关闭。",
                 isAsus);
         }
 

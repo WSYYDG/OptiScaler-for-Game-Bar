@@ -29,6 +29,8 @@ public sealed class GameScan
     public string? ExeDir { get; init; }
     public string? ExeName { get; init; }
     public bool IsUnreal { get; init; }
+    /// <summary>True on an NVIDIA GPU: OptiPatcher exists to expose DLSS on AMD, so it is not needed there.</summary>
+    public bool IsNvidia { get; set; }
     public List<string> Upscalers { get; init; } = new();
 
     /// <summary>
@@ -93,6 +95,7 @@ public sealed class GameScan
     /// </summary>
     public static bool NeedsOptiPatcher(GameScan s)
     {
+        if (s.IsNvidia) return false;
         if (s.AntiCheat is not null) return false;
         if (CompatList.Find(s.Game.Name, s.ExeName)?.OptiPatcher == true) return true;
         return s.Upscalers.Contains("DLSS") && OtherUpscalers(s.Upscalers).Length == 0;

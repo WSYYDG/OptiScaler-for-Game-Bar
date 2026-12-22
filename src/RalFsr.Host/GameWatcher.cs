@@ -281,6 +281,7 @@ public sealed class GameWatcher
                     // (Upscalers/FrameGen/AntiCheat included). A hand-built GameScan would make the "auto" upscaler
                     // preset and DLSS-only OptiPatcher decisions see an empty game.
                     var scan = GameAnalyzer.Analyze(entry);
+            scan.IsNvidia = DeviceCheck.Detect().IsNvidia;
                     if (standard) Installer.InstallStandard(scan, opti, proxy);
                     else Installer.Install(scan, opti, fsr4, AppSettings.Load(), null, proxy);
                     done.Add(dir);
@@ -362,6 +363,7 @@ public sealed class GameWatcher
                     // Do not hand-build a GameScan: Analyze fills in Upscalers/FrameGen/AntiCheat, which the auto
                     // upscaler preset and OptiPatcher decisions need.
                     var scan = GameAnalyzer.Analyze(entry);
+            scan.IsNvidia = DeviceCheck.Detect().IsNvidia;
 
                     Installer.InstallAdoptingManual(scan, opti, fsr4, AppSettings.Load(), standard, null, request.BackupOld);
                     InstallRegistry.Add(request.ExeDir);

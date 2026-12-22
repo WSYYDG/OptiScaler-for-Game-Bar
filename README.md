@@ -6,17 +6,17 @@
 
 **在 Xbox Game Bar 里管理 OptiScaler：安装、切换、更新、接管、卸载。**
 
-个人自用 / 朋友用的小工具 · 仅支持 AMD Radeon · Windows 11
+个人自用 / 朋友用的小工具 · AMD Radeon 完整支持 · NVIDIA 标准模式 · Windows 11
 
 <a href="https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/WSYYDG/OptiScaler-for-Game-Bar?style=flat-square&label=release&color=C8102E"></a>
 <a href="https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/WSYYDG/OptiScaler-for-Game-Bar/total?style=flat-square&label=downloads&color=1F8A3B"></a>
 <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square">
-<img alt="AMD Radeon" src="https://img.shields.io/badge/GPU-AMD%20Radeon-ED1C24?style=flat-square">
+<img alt="AMD Radeon / NVIDIA" src="https://img.shields.io/badge/GPU-AMD%20Radeon%20%7C%20NVIDIA-76B900?style=flat-square">
 
 </div>
 
 > [!NOTE]
-> 本仓库是个人使用的修改版，与 OptiScaler 官方无关。目前只做了 AMD 显卡（NVIDIA 以后再考虑，Intel 不考虑）。
+> 本仓库是个人使用的修改版，与 OptiScaler 官方无关。AMD Radeon 支持完整功能（含 FSR 4.1.2 Lite）；NVIDIA 显卡可用「标准模式」安装 OptiScaler；Intel 不做。
 
 ## 📥 下载与安装
 
@@ -25,7 +25,7 @@
 3. Windows 会要求一次管理员权限，用来信任安装包证书；按提示继续
 4. 安装完成后启动游戏，按 **Win + G**，在 Game Bar 里打开 **OptiScaler for Game Bar** 小组件
 
-**要求：** Windows 11、Xbox Game Bar、AMD Radeon 显卡。
+**要求：** Windows 11、Xbox Game Bar、AMD Radeon 或 NVIDIA 显卡。
 
 ## ✨ 能做什么
 
@@ -130,7 +130,7 @@ OptiPatcher 是 OptiScaler 的 ASI 插件，用来在部分游戏里让 AMD 显�
 <details>
 <summary><b>支持 NVIDIA 吗？</b></summary>
 
-目前没有，仅 AMD Radeon。Intel 不做，NVIDIA 以后再看。
+支持。NVIDIA 显卡用「标准模式」安装 OptiScaler（1.1.88 起）。FSR 4.1.2 Lite 是 AMD 专用，NVIDIA 上用不了；NVIDIA 也不会自动安装 OptiPatcher。Intel 不做。
 </details>
 
 ## 🛠️ 从源码构建
