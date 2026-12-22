@@ -11,7 +11,7 @@
 
   <!-- Publisher must match the signing certificate subject made by scripts\build.ps1 (CN=ROG Ally Life).
        Keep Name and Publisher the same for every release so updates install over the previous version. -->
-  <Identity Name="ROGAllyLife.FSR4Lite" Publisher="CN=ROG Ally Life" Version="1.1.88.0" />
+  <Identity Name="ROGAllyLife.FSR4Lite" Publisher="CN=ROG Ally Life" Version="1.1.89.0" />
 
   <mp:PhoneIdentity PhoneProductId="b61c2ac6-1e85-401d-abe5-c8342891e551" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 

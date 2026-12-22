@@ -31,4 +31,14 @@ public class DeviceCheckTests
         Assert.True(d.CanInstall);
         Assert.False(d.IsNvidia);
     }
+
+    [Fact]
+    public void Hybrid_AMD_iGPU_plus_NVIDIA_dGPU_uses_the_NVIDIA_path()
+    {
+        var gpu = DeviceCheck.PickGpuName(new[]
+        {
+            "AMD Radeon(TM) 780M", "NVIDIA GeForce RTX 4060 Laptop GPU",
+        });
+        Assert.Equal("NVIDIA GeForce RTX 4060 Laptop GPU", gpu);
+    }
 }

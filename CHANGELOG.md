@@ -2,6 +2,12 @@
 
 更早的版本见 [Releases](https://github.com/WSYYDG/OptiScaler-for-Game-Bar/releases) 页面。
 
+## 1.1.89 — 混合显卡优先 NVIDIA；标注未实机验证
+
+- `DeviceCheck.Detect` 遇到 AMD 核显 + NVIDIA 独显时优先选 NVIDIA（游戏通常渲染在独显上），避免误判为 AMD 后开放 FSR4 Lite
+- README 明确写：NVIDIA 标准模式**尚无 N 卡实机验证**；混合显卡按 NVIDIA 处理
+- 新增真实混合显卡字符串的单元测试
+
 ## 1.1.88 — NVIDIA 显卡支持（标准模式）
 
 - `DeviceCheck` 识别 NVIDIA 显卡（GeForce/RTX/Quadro），不再判 Unsupported，可用「标准模式」安装 OptiScaler

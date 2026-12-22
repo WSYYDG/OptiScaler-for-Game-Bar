@@ -17,6 +17,7 @@
 
 > [!NOTE]
 > 本仓库是个人使用的修改版，与 OptiScaler 官方无关。AMD Radeon 支持完整功能（含 FSR 4.1.2 Lite）；NVIDIA 显卡可用「标准模式」安装 OptiScaler；Intel 不做。
+> NVIDIA 路径目前只有代码/单元测试，**尚无 N 卡实机验证**；混合显卡（AMD 核显 + NVIDIA 独显）会优先按 NVIDIA 标准模式处理。
 
 ## 📥 下载与安装
 
@@ -130,7 +131,7 @@ OptiPatcher 是 OptiScaler 的 ASI 插件，用来在部分游戏里让 AMD 显�
 <details>
 <summary><b>支持 NVIDIA 吗？</b></summary>
 
-支持。NVIDIA 显卡用「标准模式」安装 OptiScaler（1.1.88 起）。FSR 4.1.2 Lite 是 AMD 专用，NVIDIA 上用不了；NVIDIA 也不会自动安装 OptiPatcher。Intel 不做。
+支持（1.1.88 起，标准模式；尚无 N 卡实机验证）。FSR 4.1.2 Lite 是 AMD 专用，NVIDIA 上用不了；NVIDIA 也不会自动安装 OptiPatcher。Intel 不做。
 </details>
 
 ## 🛠️ 从源码构建

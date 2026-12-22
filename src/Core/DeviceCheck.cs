@@ -54,12 +54,30 @@ public static class DeviceCheck
         var cpu = (QueryFirst("SELECT Name FROM Win32_Processor", "Name") ?? "unknown processor").Trim();
         var maker = (QueryFirst("SELECT Manufacturer FROM Win32_ComputerSystem", "Manufacturer") ?? "").Trim();
         var model = DeviceName(maker);
-        var gpu = QueryAll("SELECT Name FROM Win32_VideoController", "Name")
-            .FirstOrDefault(n => n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
-                                 n.Contains("AMD", StringComparison.OrdinalIgnoreCase))
-            ?? QueryFirst("SELECT Name FROM Win32_VideoController", "Name") ?? "unknown graphics";
-        return Classify(model, cpu, gpu.Trim(), maker);
+        var gpu = PickGpuName(QueryAll("SELECT Name FROM Win32_VideoController", "Name")) ?? "unknown graphics";
+        return Classify(model, cpu, gpu, maker);
     }
+
+    /// <summary>
+    /// On hybrid laptops (AMD iGPU + NVIDIA dGPU) prefer the discrete NVIDIA GPU: games are normally rendered on it.
+    /// Picking Radeon there would wrongly open the AMD-only FSR4 Lite path. Falls back to AMD, then any controller.
+    /// </summary>
+    public static string? PickGpuName(IEnumerable<string> names)
+    {
+        var list = names.Select(n => n.Trim()).Where(n => n.Length > 0).ToList();
+        return list.FirstOrDefault(IsNvidiaGpuName)
+               ?? list.FirstOrDefault(IsAmdGpuName)
+               ?? list.FirstOrDefault();
+    }
+
+    private static bool IsNvidiaGpuName(string name) =>
+        name.Contains("nvidia", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("geforce", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("quadro", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAmdGpuName(string name) =>
+        name.Contains("radeon", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("amd", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The support decision itself, separate from the WMI queries so it can be tested.</summary>
     public static DeviceInfo Classify(string model, string cpu, string gpu, string maker)
@@ -68,8 +86,8 @@ public static class DeviceCheck
         var g = gpu.ToLowerInvariant();
         var isAsus = maker.Contains("ASUS", StringComparison.OrdinalIgnoreCase);
         // Some AMD chips report "AMD Custom GPU 0405" (ROG Xbox Ally, Steam Deck) rather than "Radeon".
-        var amdGraphics = g.Contains("radeon") || g.Contains("amd");
-        var nvidiaGraphics = g.Contains("nvidia") || g.Contains("geforce") || g.Contains("quadro");
+        var amdGraphics = IsAmdGpuName(gpu);
+        var nvidiaGraphics = IsNvidiaGpuName(gpu);
 
         if (nvidiaGraphics)
         {
