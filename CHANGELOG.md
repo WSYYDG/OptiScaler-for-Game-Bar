@@ -14,6 +14,7 @@
 - 并发：Host 命令、watcher、后台自动更新共用 `FileGate`；manifest/settings/registry 原子写入
 - 性能：没有 FSR4 文件时不再永久 2 秒轮询；Widget state 刷新加单飞和序号，旧响应不会覆盖新状态
 - 其他：`_widgetUpdating` 正常早退复位；弹窗后若游戏切换会重新确认
+- 发布：删除 tag 自动 Release workflow（它会用临时证书覆盖手动签名的安装包）；改为本地构建后手动发布
 
 ## 1.1.84 — 超分「自动」变真自动
 

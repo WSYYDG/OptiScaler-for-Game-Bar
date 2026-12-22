@@ -156,7 +156,6 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version 1.1.85
 | `tests/RalFsr.Tests` | 单元测试 |
 | `scripts/build.ps1` | 构建脚本 |
 | `data/framegen-presets.json` | 少量游戏的帧生成预设 |
-| `.github/workflows/release.yml` | 打 v* tag 时自动构建并发布 Release |
 
 ## 📜 更新记录
 
